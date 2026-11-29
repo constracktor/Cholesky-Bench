@@ -39,52 +39,44 @@ void right_looking_cholesky_tiled(Variant variant, Tiled_future_matrix &ft_tiles
                 // POTRF: Compute Cholesky factor L
                 ft_tiles[k * n_tiles + k] = hpx::dataflow(
                     tile_policy(k, k, hpx::threads::thread_priority::high), f_potrf, ft_tiles[k * n_tiles + k], N);
-                hpx::experimental::for_loop(
-                    hpx::execution::par.with(hpx::execution::experimental::dynamic_chunk_size(1)),
-                    k + 1,
-                    n_tiles,
-                    [&](std::size_t m)
+                for (std::size_t m = k + 1; m < n_tiles; m++)
+                {
+                    // TRSM:  Solve X * L^T = A
+                    ft_tiles[m * n_tiles + k] = hpx::dataflow(
+                        tile_policy(m, k, hpx::threads::thread_priority::high),
+                        f_trsm,
+                        ft_tiles[k * n_tiles + k],
+                        ft_tiles[m * n_tiles + k],
+                        N,
+                        N,
+                        Blas_trans,
+                        Blas_right);
+                }
+                for (std::size_t m = k + 1; m < n_tiles; m++)
+                {
+                    // SYRK:  A = A - B * B^T
+                    ft_tiles[m * n_tiles + m] = hpx::dataflow(
+                        tile_policy(m, m, hpx::threads::thread_priority::normal),
+                        f_syrk,
+                        ft_tiles[m * n_tiles + m],
+                        ft_tiles[m * n_tiles + k],
+                        N);
+                    for (std::size_t n = k + 1; n < m; n++)
                     {
-                        // TRSM:  Solve X * L^T = A
-                        ft_tiles[m * n_tiles + k] = hpx::dataflow(
-                            tile_policy(m, k, hpx::threads::thread_priority::high),
-                            f_trsm,
-                            ft_tiles[k * n_tiles + k],
+                        // GEMM: C = C - A * B^T
+                        ft_tiles[m * n_tiles + n] = hpx::dataflow(
+                            tile_policy(m, n, hpx::threads::thread_priority::normal),
+                            f_gemm,
                             ft_tiles[m * n_tiles + k],
+                            ft_tiles[n * n_tiles + k],
+                            ft_tiles[m * n_tiles + n],
                             N,
                             N,
-                            Blas_trans,
-                            Blas_right);
-                    });
-                hpx::experimental::for_loop(
-                    hpx::execution::par.with(hpx::execution::experimental::dynamic_chunk_size(1)),
-                    k + 1,
-                    n_tiles,
-                    [&](std::size_t m)
-                    {
-                        // SYRK:  A = A - B * B^T
-                        ft_tiles[m * n_tiles + m] = hpx::dataflow(
-                            tile_policy(m, m, hpx::threads::thread_priority::normal),
-                            f_syrk,
-                            ft_tiles[m * n_tiles + m],
-                            ft_tiles[m * n_tiles + k],
-                            N);
-                        for (std::size_t n = k + 1; n < m; n++)
-                        {
-                            // GEMM: C = C - A * B^T
-                            ft_tiles[m * n_tiles + n] = hpx::dataflow(
-                                tile_policy(m, n, hpx::threads::thread_priority::normal),
-                                f_gemm,
-                                ft_tiles[m * n_tiles + k],
-                                ft_tiles[n * n_tiles + k],
-                                ft_tiles[m * n_tiles + n],
-                                N,
-                                N,
-                                N,
-                                Blas_no_trans,
-                                Blas_trans);
-                        }
-                    });
+                            N,
+                            Blas_no_trans,
+                            Blas_trans);
+                    }
+                }
             }
             break;
             // Synchronous variants
