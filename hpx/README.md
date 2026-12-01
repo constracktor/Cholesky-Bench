@@ -38,6 +38,11 @@ DISABLE_COMPUTATION=ON ./compile.sh
   --tiles_start=64 --tiles_stop=64
 ```
 
+| Argument | Default | Description |
+|----------|---------|-------------|
+| `--placement owner\|none` | `owner` | `owner`: tasks and tiles are scheduled on the worker that owns the tile (use with `--hpx:bind=compact`). `none`: plain `hpx::launch::async`, no placement. Applies to `async_future`, `sync_future` and `async_void`; the loop variants are never placed. With `none` the result file name gets a `noplace_` tag. |
+
 ```bash
-sbatch run.sh
+sbatch run.sh          # owner placement (default)
+sbatch run.sh none     # no placement
 ```

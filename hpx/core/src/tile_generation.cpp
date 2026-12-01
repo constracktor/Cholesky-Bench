@@ -28,10 +28,18 @@ std::size_t tile_owner(std::size_t row, std::size_t col)
     const std::size_t per_domain = n_threads / n_domains;
     return (row % n_domains) * per_domain + (col + row / n_domains) % per_domain;
 }
+
+bool owner_placed_tiles = true;
 }  // namespace
+
+void set_tile_placement(bool owner_placed) { owner_placed_tiles = owner_placed; }
 
 hpx::launch::async_policy tile_policy(std::size_t row, std::size_t col)
 {
+    if (!owner_placed_tiles)
+    {
+        return hpx::launch::async;
+    }
     return hpx::execution::experimental::with_hint(
         hpx::launch::async, hpx::threads::thread_schedule_hint(static_cast<std::int16_t>(tile_owner(row, col))));
 }

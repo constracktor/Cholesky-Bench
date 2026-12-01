@@ -28,7 +28,13 @@ using Tiled_void_matrix = std::vector<hpx::shared_future<void>>;
 std::vector<double> gen_tile(std::size_t row, std::size_t col, std::size_t N, std::size_t n_tiles);
 
 /**
- * @brief Launch policy that schedules a task on the owner of tile (row, col)
+ * @brief Choose whether tile_policy places tasks (and generated tiles) on the owner of their tile (default: true)
+ * @param owner_placed true = schedule on the tile owner, false = plain hpx::launch::async (no placement)
+ */
+void set_tile_placement(bool owner_placed);
+
+/**
+ * @brief Launch policy that schedules a task on the owner of tile (row, col), or plain async without placement
  * @param row        row index of the tile the task writes
  * @param col        col index of the tile the task writes
  */

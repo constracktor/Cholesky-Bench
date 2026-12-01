@@ -24,13 +24,22 @@ int main(int argc, char *argv[])
         "size_start", value<std::size_t>()->default_value(32), "Start problem size")(
         "size_stop", value<std::size_t>()->default_value(128), "Stop problem size")(
         "tiles_start", value<std::size_t>()->default_value(16), "Start tiles per dimension")(
-        "tiles_stop", value<std::size_t>()->default_value(32), "Stop tiles per dimension");
+        "tiles_stop", value<std::size_t>()->default_value(32), "Stop tiles per dimension")(
+        "placement", value<std::string>()->default_value("owner"), "Task/tile placement: owner or none");
     variables_map vm;
     store(parse_command_line(argc, argv, opts), vm);
     notify(vm);
     ///////////////////////////////////////////////////////////////////////////
     // configuration
     const std::size_t LOOP = vm["loop"].as<std::size_t>();
+    const std::string PLACEMENT = vm["placement"].as<std::string>();
+    if (PLACEMENT != "owner" && PLACEMENT != "none")
+    {
+        std::cerr << "Unknown --placement '" << PLACEMENT << "' (expected owner or none)" << std::endl;
+        return 1;
+    }
+    const bool OWNER_PLACED = PLACEMENT == "owner";
+    set_tile_placement(OWNER_PLACED);
 
     const std::size_t START_SIZE = vm["size_start"].as<std::size_t>();
     const std::size_t STOP_SIZE = vm["size_stop"].as<std::size_t>();
@@ -50,6 +59,10 @@ int main(int argc, char *argv[])
     if (START_SIZE != STOP_SIZE)
     {
         runtime_file_path += std::string("size_");
+    }
+    if (!OWNER_PLACED)
+    {
+        runtime_file_path += std::string("noplace_");
     }
     runtime_file_path += std::to_string(LOOP) + std::string(".txt");
     std::ofstream runtime_file;
@@ -125,9 +138,9 @@ int main(int argc, char *argv[])
                 }
                 ///////////////////////////////////////////////////////////////////////////
                 // void-futures: tile data comes from gen_tiled_matrix (generated on the
-                // owner threads); only the dependency-future matrix is variant-specific.
+                // owner threads unless --placement=none); only the dependency-future matrix is variant-specific.
                 {
-                    auto tiles = gen_tiled_matrix(size, n_tiles, true);
+                    auto tiles = gen_tiled_matrix(size, n_tiles, OWNER_PLACED);
                     auto dep_tiles = gen_void_tiled_matrix(n_tiles);
                     auto cholesky_cpu = cpu::cholesky_void(tiles, dep_tiles);
 
