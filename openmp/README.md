@@ -9,7 +9,7 @@
 | `task_naive` | OpenMP tasking without dependencies (OpenMP 3.0) |
 | `task_depend` | OpenMP tasking with `depend` clauses (OpenMP 4.0) |
 | `task_prio` | OpenMP tasking with `priority` clauses (OpenMP 4.5) (requires `OMP_MAX_TASK_PRIORITY` to be set at runtime) |
-| `task_domain` | One nested team per NUMA domain (8 domains, needs >= 16 threads, otherwise a single domain); each team runs depend-tasks for its rows, cross-domain panel tiles awaited via atomic flags |
+| `task_domain` | One nested team per NUMA domain (the OpenMP places, needs `OMP_PLACES=numa_domains` and `OMP_PROC_BIND=spread,close`; otherwise a single, slower team); each team runs depend-tasks for its rows, cross-domain panel tiles awaited via atomic flags |
 
 ## Dependencies
 
@@ -39,8 +39,10 @@ ENABLE_DYNAMIC_SCHEDULE=ON ./compile.sh llvm
 
 ## Run
 
+`OMP_PLACES=numa_domains` is an OpenMP 5.1 value (GCC >= 14). With older runtimes `task_domain` runs as a single team.
+
 ```bash
-OMP_NUM_THREADS=128 OMP_PROC_BIND=close OMP_PLACES=cores \
+OMP_NUM_THREADS=128 OMP_PROC_BIND=spread,close OMP_PLACES=numa_domains \
   ./build/cholesky_openmp \
   --loop 1 --size_start 1024 --size_stop 65536 \
   --tiles_start 64 --tiles_stop 64
@@ -52,5 +54,5 @@ OMP_NUM_THREADS=128 OMP_PROC_BIND=close OMP_PLACES=cores \
 
 ```bash
 sbatch run.sh          # gcc runtime (default)
-sbatch run.sh llvm     # llvm runtime (run.sh sets OMP_PROC_BIND=spread,close, OMP_PLACES=cores)
+sbatch run.sh llvm     # llvm runtime (run.sh sets OMP_PROC_BIND=spread,close, OMP_PLACES=numa_domains)
 ```

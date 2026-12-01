@@ -12,7 +12,6 @@
 #include <cmath>
 #include <cstddef>
 #include <iostream>
-#include <memory>
 #include <omp.h>
 #include <thread>
 
@@ -300,14 +299,9 @@ void right_looking_cholesky_tiled(Variant variant, Tiled_vector_matrix &tiles)
             break;
         case Variant::task_domain:
             {
-                // One team per NUMA domain (nested parallel regions). Each team creates and runs the tasks of
-                // the tiles of its domain (row % D == d). Local dependencies use depend clauses, panel tiles of other
-                // domains are awaited through atomic flags before the dependent task is created.
-                std::unique_ptr<std::atomic<char>[]> flag(new std::atomic<char>[n_tiles * n_tiles]);
-                for (std::size_t i = 0; i < n_tiles * n_tiles; ++i)
-                {
-                    flag[i].store(0, std::memory_order_relaxed);
-                }
+                // One nested team per NUMA domain. Each team creates the tasks of its rows (row % D == d), which run
+                // on that domain. Tiles of other domains are awaited through atomic flags (C++20: zero-initialized).
+                std::vector<std::atomic<char>> flag(n_tiles * n_tiles);
                 const int nt = omp_get_max_threads();
                 const int D = static_cast<int>(numa_domains(nt));
                 const int per = nt / D;
@@ -332,10 +326,8 @@ void right_looking_cholesky_tiled(Variant variant, Tiled_vector_matrix &tiles)
                             }
                             else
                             {
-                                // Spin until the tile is ready. Safe because numa_domains() guarantees >= 2 threads per
-                                // team: another thread of the team keeps executing the tasks (taskyield is not reliable
-                                // in libgomp). Yield the CPU periodically so oversubscribed runs (threads > cores) make
-                                // progress.
+                                // Wait for the other domain; the team has >= 2 threads, so the others keep running
+                                // tasks.
                                 for (unsigned spins = 0; !flag[k * n_tiles + k].load(std::memory_order_acquire);)
                                 {
                                     if (++spins >= 4096)
