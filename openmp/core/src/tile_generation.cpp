@@ -68,15 +68,26 @@ std::vector<double> gen_tile(std::size_t row, std::size_t col, std::size_t N, st
 
 std::size_t numa_domains(std::size_t n_threads)
 {
-    // Assume 8 NUMA domains, threads bound in order (OMP_PLACES=cores, OMP_PROC_BIND=spread,close).
-    // Require >= 2 threads per domain (task_domain needs a worker besides the task-creating thread).
-    constexpr std::size_t domains = 8;
-    return (n_threads % domains == 0 && n_threads / domains >= 2) ? domains : 1;
+    // NUMA domains are the OpenMP places: run with OMP_PLACES=numa_domains (OpenMP 5.1) and OMP_PROC_BIND=spread,close.
+    // Must be called outside a parallel region. Falls back to one domain if the places are not equally sized or leave
+    // fewer than 2 threads per domain (task_domain needs a worker besides the task-creating thread).
+    const std::size_t places = omp_get_num_places();
+    if (places < 2 || n_threads % places != 0 || n_threads / places < 2)
+    {
+        return 1;
+    }
+    for (std::size_t p = 1; p < places; ++p)
+    {
+        if (omp_get_place_num_procs(p) != omp_get_place_num_procs(0))
+        {
+            return 1;
+        }
+    }
+    return places;
 }
 
-std::size_t tile_owner(std::size_t row, std::size_t col, std::size_t n_threads)
+std::size_t tile_owner(std::size_t row, std::size_t col, std::size_t n_threads, std::size_t D)
 {
-    const std::size_t D = numa_domains(n_threads);
     const std::size_t per = n_threads / D;
     return (row % D) * per + (col + row / D) % per;
 }
@@ -96,13 +107,13 @@ Tiled_vector_matrix gen_tiled_matrix(std::size_t problem_size, std::size_t n_til
 #else
     std::size_t tile_size = problem_size / n_tiles;
     // First touch on the owning thread (same map as tile_owner)
-    auto gen_owned = [&](std::size_t tid, std::size_t nt)
+    auto gen_owned = [&](std::size_t tid, std::size_t nt, std::size_t D)
     {
         for (std::size_t i = 0; i < n_tiles; ++i)
         {
             for (std::size_t j = 0; j < i + 1; ++j)
             {
-                if (tile_owner(i, j, nt) == tid)
+                if (tile_owner(i, j, nt, D) == tid)
                 {
                     tiled_matrix[i * n_tiles + j] = gen_tile(i, j, tile_size, n_tiles);
                 }
@@ -120,7 +131,7 @@ Tiled_vector_matrix gen_tiled_matrix(std::size_t problem_size, std::size_t n_til
         {
             const std::size_t d = omp_get_thread_num();
 #pragma omp parallel num_threads(per)
-            gen_owned(d * per + omp_get_thread_num(), nt);
+            gen_owned(d * per + omp_get_thread_num(), nt, D);
         }
         return tiled_matrix;
     }

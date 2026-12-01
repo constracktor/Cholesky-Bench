@@ -14,10 +14,7 @@
 #include <iostream>
 #include <memory>
 #include <omp.h>
-#include <sched.h>
-#if defined(__x86_64__) || defined(__i386__)
-#include <immintrin.h>
-#endif
+#include <thread>
 
 namespace
 {
@@ -341,15 +338,10 @@ void right_looking_cholesky_tiled(Variant variant, Tiled_vector_matrix &tiles)
                                 // progress.
                                 for (unsigned spins = 0; !flag[k * n_tiles + k].load(std::memory_order_acquire);)
                                 {
-#if defined(__x86_64__) || defined(__i386__)
-                                    _mm_pause();
-#elif defined(__aarch64__)
-                                    asm volatile("yield" ::: "memory");
-#endif
                                     if (++spins >= 4096)
                                     {
                                         spins = 0;
-                                        sched_yield();
+                                        std::this_thread::yield();
                                     }
                                 }
                             }
@@ -390,15 +382,10 @@ void right_looking_cholesky_tiled(Variant variant, Tiled_vector_matrix &tiles)
                                         for (unsigned spins = 0;
                                              !flag[n * n_tiles + k].load(std::memory_order_acquire);)
                                         {
-#if defined(__x86_64__) || defined(__i386__)
-                                            _mm_pause();
-#elif defined(__aarch64__)
-                                            asm volatile("yield" ::: "memory");
-#endif
                                             if (++spins >= 4096)
                                             {
                                                 spins = 0;
-                                                sched_yield();
+                                                std::this_thread::yield();
                                             }
                                         }
                                     }
