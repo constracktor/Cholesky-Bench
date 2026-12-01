@@ -13,6 +13,10 @@
 #include <random>
 #endif
 
+namespace
+{
+// Worker thread that owns tile (row, col): rows are distributed cyclically over the NUMA domains and the columns over
+// the threads within a domain. Consecutive worker threads are assumed to share a NUMA domain (--hpx:bind=compact).
 std::size_t tile_owner(std::size_t row, std::size_t col)
 {
     static const std::size_t n_threads = hpx::get_num_worker_threads();
@@ -24,13 +28,12 @@ std::size_t tile_owner(std::size_t row, std::size_t col)
     const std::size_t per_domain = n_threads / n_domains;
     return (row % n_domains) * per_domain + (col + row / n_domains) % per_domain;
 }
+}  // namespace
 
-hpx::launch::async_policy tile_policy(std::size_t row, std::size_t col, hpx::threads::thread_priority priority)
+hpx::launch::async_policy tile_policy(std::size_t row, std::size_t col)
 {
-    return hpx::launch::async_policy(
-        priority,
-        hpx::threads::thread_stacksize::default_,
-        hpx::threads::thread_schedule_hint(static_cast<std::int16_t>(tile_owner(row, col))));
+    return hpx::execution::experimental::with_hint(
+        hpx::launch::async, hpx::threads::thread_schedule_hint(static_cast<std::int16_t>(tile_owner(row, col))));
 }
 
 std::vector<double> gen_tile(std::size_t row, std::size_t col, std::size_t N, std::size_t n_tiles)

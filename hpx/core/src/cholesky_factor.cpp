@@ -11,7 +11,6 @@
 #include <cmath>
 #include <hpx/algorithm.hpp>
 #include <hpx/execution.hpp>
-#include <hpx/future.hpp>
 #include <iostream>
 
 namespace cpu
@@ -37,13 +36,12 @@ void right_looking_cholesky_tiled(Variant variant, Tiled_future_matrix &ft_tiles
             for (std::size_t k = 0; k < n_tiles; k++)
             {
                 // POTRF: Compute Cholesky factor L
-                ft_tiles[k * n_tiles + k] = hpx::dataflow(
-                    tile_policy(k, k, hpx::threads::thread_priority::high), f_potrf, ft_tiles[k * n_tiles + k], N);
+                ft_tiles[k * n_tiles + k] = hpx::dataflow(tile_policy(k, k), f_potrf, ft_tiles[k * n_tiles + k], N);
                 for (std::size_t m = k + 1; m < n_tiles; m++)
                 {
                     // TRSM:  Solve X * L^T = A
                     ft_tiles[m * n_tiles + k] = hpx::dataflow(
-                        tile_policy(m, k, hpx::threads::thread_priority::high),
+                        tile_policy(m, k),
                         f_trsm,
                         ft_tiles[k * n_tiles + k],
                         ft_tiles[m * n_tiles + k],
@@ -56,16 +54,12 @@ void right_looking_cholesky_tiled(Variant variant, Tiled_future_matrix &ft_tiles
                 {
                     // SYRK:  A = A - B * B^T
                     ft_tiles[m * n_tiles + m] = hpx::dataflow(
-                        tile_policy(m, m, hpx::threads::thread_priority::normal),
-                        f_syrk,
-                        ft_tiles[m * n_tiles + m],
-                        ft_tiles[m * n_tiles + k],
-                        N);
+                        tile_policy(m, m), f_syrk, ft_tiles[m * n_tiles + m], ft_tiles[m * n_tiles + k], N);
                     for (std::size_t n = k + 1; n < m; n++)
                     {
                         // GEMM: C = C - A * B^T
                         ft_tiles[m * n_tiles + n] = hpx::dataflow(
-                            tile_policy(m, n, hpx::threads::thread_priority::normal),
+                            tile_policy(m, n),
                             f_gemm,
                             ft_tiles[m * n_tiles + k],
                             ft_tiles[n * n_tiles + k],
@@ -84,14 +78,13 @@ void right_looking_cholesky_tiled(Variant variant, Tiled_future_matrix &ft_tiles
             for (std::size_t k = 0; k < n_tiles; k++)
             {
                 // POTRF: Compute Cholesky factor L
-                ft_tiles[k * n_tiles + k] = hpx::dataflow(
-                    tile_policy(k, k, hpx::threads::thread_priority::high), f_potrf, ft_tiles[k * n_tiles + k], N);
+                ft_tiles[k * n_tiles + k] = hpx::dataflow(tile_policy(k, k), f_potrf, ft_tiles[k * n_tiles + k], N);
                 ft_tiles[k * n_tiles + k].get();
                 for (std::size_t m = k + 1; m < n_tiles; m++)
                 {
                     // TRSM:  Solve X * L^T = A
                     ft_tiles[m * n_tiles + k] = hpx::dataflow(
-                        tile_policy(m, k, hpx::threads::thread_priority::high),
+                        tile_policy(m, k),
                         f_trsm,
                         ft_tiles[k * n_tiles + k],
                         ft_tiles[m * n_tiles + k],
@@ -108,16 +101,12 @@ void right_looking_cholesky_tiled(Variant variant, Tiled_future_matrix &ft_tiles
                 {
                     // SYRK:  A = A - B * B^T
                     ft_tiles[m * n_tiles + m] = hpx::dataflow(
-                        tile_policy(m, m, hpx::threads::thread_priority::normal),
-                        f_syrk,
-                        ft_tiles[m * n_tiles + m],
-                        ft_tiles[m * n_tiles + k],
-                        N);
+                        tile_policy(m, m), f_syrk, ft_tiles[m * n_tiles + m], ft_tiles[m * n_tiles + k], N);
                     for (std::size_t n = k + 1; n < m; n++)
                     {
                         // GEMM: C = C - A * B^T
                         ft_tiles[m * n_tiles + n] = hpx::dataflow(
-                            tile_policy(m, n, hpx::threads::thread_priority::normal),
+                            tile_policy(m, n),
                             f_gemm,
                             ft_tiles[m * n_tiles + k],
                             ft_tiles[n * n_tiles + k],
@@ -220,7 +209,6 @@ void right_looking_cholesky_tiled_loop(Variant variant, Tiled_vector_matrix &til
                 // Collapsed triangular (m, n) iteration space, scheduled dynamically
                 const std::size_t r = n_tiles - k - 1;
                 const std::size_t P = r * (r + 1) / 2;
-                // Triangular work: dynamic scheduling for load balance
                 hpx::experimental::for_loop(
                     hpx::execution::par.with(hpx::execution::experimental::dynamic_chunk_size(1)),
                     std::size_t(0),
@@ -256,10 +244,7 @@ void right_looking_cholesky_tiled_loop(Variant variant, Tiled_vector_matrix &til
                     });
             }
             break;
-        default:
-            // clang-format off
-            std::cout << "Variant not supported."; break;
-            // clang-format on
+        default: std::cout << "Variant not supported.\n"; break;
     }
 }
 
@@ -272,18 +257,14 @@ void right_looking_cholesky_tiled_void(Tiled_vector_matrix &tiles, Tiled_void_ma
     for (std::size_t k = 0; k < n_tiles; k++)
     {
         // POTRF: Compute Cholesky factor L
-        dep_tiles[k * n_tiles + k] = hpx::dataflow(
-            tile_policy(k, k, hpx::threads::thread_priority::high),
-            potrf_f,
-            dep_tiles[k * n_tiles + k],
-            std::ref(tiles[k * n_tiles + k]),
-            N);
+        dep_tiles[k * n_tiles + k] =
+            hpx::dataflow(tile_policy(k, k), potrf_f, dep_tiles[k * n_tiles + k], std::ref(tiles[k * n_tiles + k]), N);
 
         for (std::size_t m = k + 1; m < n_tiles; m++)
         {
             // TRSM: Solve X * L^T = A
             dep_tiles[m * n_tiles + k] = hpx::dataflow(
-                tile_policy(m, k, hpx::threads::thread_priority::high),
+                tile_policy(m, k),
                 trsm_f,
                 dep_tiles[k * n_tiles + k],  // dep on L
                 dep_tiles[m * n_tiles + k],  // dep on A
@@ -299,7 +280,7 @@ void right_looking_cholesky_tiled_void(Tiled_vector_matrix &tiles, Tiled_void_ma
         {
             // SYRK: A = A - B * B^T
             dep_tiles[m * n_tiles + m] = hpx::dataflow(
-                tile_policy(m, m, hpx::threads::thread_priority::normal),
+                tile_policy(m, m),
                 syrk_f,
                 dep_tiles[m * n_tiles + m],  // dep on A
                 dep_tiles[m * n_tiles + k],  // dep on B
@@ -311,7 +292,7 @@ void right_looking_cholesky_tiled_void(Tiled_vector_matrix &tiles, Tiled_void_ma
             {
                 // GEMM: C[m,n] = C[m,n] - A[m,k] * B[n,k]^T
                 dep_tiles[m * n_tiles + n] = hpx::dataflow(
-                    tile_policy(m, n, hpx::threads::thread_priority::normal),
+                    tile_policy(m, n),
                     gemm_f,
                     dep_tiles[m * n_tiles + k],  // dep on A
                     dep_tiles[n * n_tiles + k],  // dep on B

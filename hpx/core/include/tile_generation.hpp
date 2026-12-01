@@ -28,23 +28,11 @@ using Tiled_void_matrix = std::vector<hpx::shared_future<void>>;
 std::vector<double> gen_tile(std::size_t row, std::size_t col, std::size_t N, std::size_t n_tiles);
 
 /**
- * @brief Worker thread that owns tile (row, col): rows are distributed cyclically over the NUMA domains and
- *        the columns over the threads within a domain. Consecutive worker threads are assumed to share a NUMA
- *        domain (run with --hpx:bind=compact).
- * @param row        row index of tile in tiled matrix
- * @param col        col index of tile in tiled matrix
- * @return Worker thread index
- */
-std::size_t tile_owner(std::size_t row, std::size_t col);
-
-/**
  * @brief Launch policy that schedules a task on the owner of tile (row, col)
  * @param row        row index of the tile the task writes
  * @param col        col index of the tile the task writes
- * @param priority   scheduling priority of the task
  */
-hpx::launch::async_policy tile_policy(
-    std::size_t row, std::size_t col, hpx::threads::thread_priority priority = hpx::threads::thread_priority::normal);
+hpx::launch::async_policy tile_policy(std::size_t row, std::size_t col);
 
 /**
  * @brief Generate a Tiled_vector_matrix of filled vectors
