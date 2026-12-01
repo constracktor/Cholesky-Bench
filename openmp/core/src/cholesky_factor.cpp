@@ -13,7 +13,6 @@
 #include <cstddef>
 #include <iostream>
 #include <omp.h>
-#include <thread>
 
 namespace
 {
@@ -326,15 +325,11 @@ void right_looking_cholesky_tiled(Variant variant, Tiled_vector_matrix &tiles)
                             }
                             else
                             {
-                                // Wait for the other domain; the team has >= 2 threads, so the others keep running
-                                // tasks.
-                                for (unsigned spins = 0; !flag[k * n_tiles + k].load(std::memory_order_acquire);)
+                                // Wait for the other domain. libgomp ignores taskyield, so this relies on the team
+                                // having >= 2 threads.
+                                while (!flag[k * n_tiles + k].load(std::memory_order_acquire))
                                 {
-                                    if (++spins >= 4096)
-                                    {
-                                        spins = 0;
-                                        std::this_thread::yield();
-                                    }
+#pragma omp taskyield
                                 }
                             }
                             for (std::size_t m = k + 1; m < n_tiles; ++m)
@@ -367,18 +362,10 @@ void right_looking_cholesky_tiled(Variant variant, Tiled_vector_matrix &tiles)
                                 {
                                     if (n % D != d)
                                     {
-                                        // Spin until the tile is ready. Safe because numa_domains() guarantees >= 2
-                                        // threads per team: another thread of the team keeps executing the tasks
-                                        // (taskyield is not reliable in libgomp). Yield the CPU periodically so
-                                        // oversubscribed runs (threads > cores) make progress.
-                                        for (unsigned spins = 0;
-                                             !flag[n * n_tiles + k].load(std::memory_order_acquire);)
+                                        // Wait for the other domain (see above).
+                                        while (!flag[n * n_tiles + k].load(std::memory_order_acquire))
                                         {
-                                            if (++spins >= 4096)
-                                            {
-                                                spins = 0;
-                                                std::this_thread::yield();
-                                            }
+#pragma omp taskyield
                                         }
                                     }
                                     const std::vector<double> &tile_nk = tiles[n * n_tiles + k];
