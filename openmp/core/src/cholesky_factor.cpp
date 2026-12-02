@@ -8,7 +8,6 @@
 
 #include "adapter_cblas_fp64.hpp"
 #include "tile_generation.hpp"
-#include <atomic>
 #include <cmath>
 #include <cstddef>
 #include <iostream>
@@ -298,89 +297,122 @@ void right_looking_cholesky_tiled(Variant variant, Tiled_vector_matrix &tiles)
             break;
         case Variant::task_domain:
             {
-                // One nested team per NUMA domain. Each team creates the tasks of its rows (row % D == d), which run
-                // on that domain. Tiles of other domains are awaited through atomic flags (C++20: zero-initialized).
-                std::vector<std::atomic<char>> flag(n_tiles * n_tiles);
-                const int nt = omp_get_max_threads();
-                const int D = static_cast<int>(numa_domains(nt));
-                const int per = nt / D;
+                // Like task_prio, but with one nested team per NUMA domain. Each team creates (and runs) only the
+                // tasks of its rows (row % n_domains == domain), so tasks run on the domain that holds their tiles.
+                // depend clauses do not work across teams: tiles of other domains are awaited through done flags
+                // (omp atomic). The creating thread spins, so each team needs >= 2 threads (see numa_domains).
+                std::vector<char> done(n_tiles * n_tiles);  // done[i * n_tiles + j]: tile (i, j) is final
+                const std::size_t n_threads = omp_get_max_threads();
+                const std::size_t n_domains = numa_domains(n_threads);
+                const std::size_t per_domain = n_threads / n_domains;
                 omp_set_max_active_levels(2);
-#pragma omp parallel num_threads(D)
+#pragma omp parallel num_threads(n_domains)
                 {
-                    const std::size_t d = omp_get_thread_num();
-#pragma omp parallel num_threads(per)
-#pragma omp single
+                    const std::size_t domain = omp_get_thread_num();
+#pragma omp parallel num_threads(per_domain)
                     {
-                        for (std::size_t k = 0; k < n_tiles; ++k)
+#pragma omp single
                         {
-                            std::vector<double> &tile_kk = tiles[k * n_tiles + k];
-                            const int hi = static_cast<int>(n_tiles - k);
-                            if (k % D == d)
+                            for (std::size_t k = 0; k < n_tiles; ++k)
                             {
-#pragma omp task depend(inout : tile_kk) priority(hi)
+                                std::vector<double> &tile_kk = tiles[k * n_tiles + k];
+                                const int potrf_prio = static_cast<int>(n_tiles - k);
+                                if (k % n_domains == domain)
                                 {
-                                    potrf(tiles[k * n_tiles + k], N);
-                                    flag[k * n_tiles + k].store(1, std::memory_order_release);
-                                }
-                            }
-                            else
-                            {
-                                // Wait for the other domain. libgomp ignores taskyield, so this relies on the team
-                                // having >= 2 threads.
-                                while (!flag[k * n_tiles + k].load(std::memory_order_acquire))
-                                {
-#pragma omp taskyield
-                                }
-                            }
-                            for (std::size_t m = k + 1; m < n_tiles; ++m)
-                            {
-                                if (m % D != d)
-                                {
-                                    continue;
-                                }
-                                std::vector<double> &tile_mk = tiles[m * n_tiles + k];
-#pragma omp task depend(in : tile_kk) depend(inout : tile_mk) priority(hi - 1)
-                                {
-                                    trsm(tiles[k * n_tiles + k], tiles[m * n_tiles + k], N, N, Blas_trans, Blas_right);
-                                    flag[m * n_tiles + k].store(1, std::memory_order_release);
-                                }
-                            }
-                            for (std::size_t m = k + 1; m < n_tiles; ++m)
-                            {
-                                if (m % D != d)
-                                {
-                                    continue;
-                                }
-                                const std::vector<double> &tile_mk = tiles[m * n_tiles + k];
-                                std::vector<double> &tile_mm = tiles[m * n_tiles + m];
-                                const int syrk_prio = (m == k + 1) ? hi - 1 : 1;
-#pragma omp task depend(in : tile_mk) depend(inout : tile_mm) priority(syrk_prio)
-                                {
-                                    syrk(tiles[m * n_tiles + m], tiles[m * n_tiles + k], N);
-                                }
-                                for (std::size_t n = k + 1; n < m; ++n)
-                                {
-                                    if (n % D != d)
+                                    // POTRF: Compute Cholesky factor L
+#pragma omp task depend(inout : tile_kk) priority(potrf_prio)
                                     {
-                                        // Wait for the other domain (see above).
-                                        while (!flag[n * n_tiles + k].load(std::memory_order_acquire))
-                                        {
-#pragma omp taskyield
-                                        }
+                                        potrf(tiles[k * n_tiles + k], N);
+#pragma omp atomic write release
+                                        done[k * n_tiles + k] = 1;
                                     }
-                                    const std::vector<double> &tile_nk = tiles[n * n_tiles + k];
-                                    std::vector<double> &tile_mn = tiles[m * n_tiles + n];
-                                    const int gemm_prio = (n == k + 1) ? hi - 1 : 0;
-#pragma omp task depend(in : tile_mk, tile_nk) depend(inout : tile_mn) priority(gemm_prio)
+                                }
+                                else
+                                {
+                                    // Wait for the other domain's POTRF (libgomp ignores taskyield)
+                                    while (true)
                                     {
-                                        gemm(tiles[m * n_tiles + k],
-                                             tiles[n * n_tiles + k],
-                                             tiles[m * n_tiles + n],
+                                        char ready;
+#pragma omp atomic read acquire
+                                        ready = done[k * n_tiles + k];
+                                        if (ready)
+                                        {
+                                            break;
+                                        }
+#pragma omp taskyield
+                                    }
+                                }
+
+                                const int trsm_prio = potrf_prio - 1;
+                                for (std::size_t m = k + 1; m < n_tiles; ++m)
+                                {
+                                    if (m % n_domains != domain)
+                                    {
+                                        continue;
+                                    }
+                                    std::vector<double> &tile_mk = tiles[m * n_tiles + k];
+                                    // TRSM:  Solve X * L^T = A
+#pragma omp task depend(in : tile_kk) depend(inout : tile_mk) priority(trsm_prio)
+                                    {
+                                        trsm(tiles[k * n_tiles + k],
+                                             tiles[m * n_tiles + k],
                                              N,
                                              N,
-                                             N,
-                                             Blas_no_trans,
-                                             Blas_trans);
+                                             Blas_trans,
+                                             Blas_right);
+#pragma omp atomic write release
+                                        done[m * n_tiles + k] = 1;
+                                    }
+                                }
+
+                                for (std::size_t m = k + 1; m < n_tiles; ++m)
+                                {
+                                    if (m % n_domains != domain)
+                                    {
+                                        continue;
+                                    }
+                                    const std::vector<double> &tile_mk = tiles[m * n_tiles + k];
+                                    std::vector<double> &tile_mm = tiles[m * n_tiles + m];
+                                    const int syrk_prio = (m == k + 1) ? trsm_prio : 1;
+                                    // SYRK: A = A - B * B^T
+#pragma omp task depend(in : tile_mk) depend(inout : tile_mm) priority(syrk_prio)
+                                    {
+                                        syrk(tiles[m * n_tiles + m], tiles[m * n_tiles + k], N);
+                                    }
+
+                                    for (std::size_t n = k + 1; n < m; ++n)
+                                    {
+                                        if (n % n_domains != domain)
+                                        {
+                                            // Wait for the other domain's TRSM (see above)
+                                            while (true)
+                                            {
+                                                char ready;
+#pragma omp atomic read acquire
+                                                ready = done[n * n_tiles + k];
+                                                if (ready)
+                                                {
+                                                    break;
+                                                }
+#pragma omp taskyield
+                                            }
+                                        }
+                                        const std::vector<double> &tile_nk = tiles[n * n_tiles + k];
+                                        std::vector<double> &tile_mn = tiles[m * n_tiles + n];
+                                        // Lookahead: the next panel column gets a boost (task_prio: priority 0)
+                                        const int gemm_prio = (n == k + 1) ? trsm_prio : 0;
+                                        // GEMM: C = C - A * B^T
+#pragma omp task depend(in : tile_mk, tile_nk) depend(inout : tile_mn) priority(gemm_prio)
+                                        {
+                                            gemm(tiles[m * n_tiles + k],
+                                                 tiles[n * n_tiles + k],
+                                                 tiles[m * n_tiles + n],
+                                                 N,
+                                                 N,
+                                                 N,
+                                                 Blas_no_trans,
+                                                 Blas_trans);
+                                        }
                                     }
                                 }
                             }

@@ -101,16 +101,16 @@ Tiled_vector_matrix gen_tiled_matrix(std::size_t problem_size, std::size_t n_til
     std::size_t tile_size = problem_size / n_tiles;
     if (owner_placed)
     {
-        // First touch by the owning domain: tile row i belongs to team i % D
-        const std::size_t nt = omp_get_max_threads();
-        const std::size_t D = numa_domains(nt);
-        const std::size_t per = nt / D;
+        // First touch by the owning domain: tile row i belongs to team i % n_domains
+        const std::size_t n_threads = omp_get_max_threads();
+        const std::size_t n_domains = numa_domains(n_threads);
+        const std::size_t per_domain = n_threads / n_domains;
         omp_set_max_active_levels(2);
-#pragma omp parallel num_threads(D)
+#pragma omp parallel num_threads(n_domains)
         {
-            const std::size_t d = omp_get_thread_num();
-#pragma omp parallel for num_threads(per) collapse(2)
-            for (std::size_t i = d; i < n_tiles; i += D)
+            const std::size_t domain = omp_get_thread_num();
+#pragma omp parallel for num_threads(per_domain) collapse(2)
+            for (std::size_t i = domain; i < n_tiles; i += n_domains)
             {
                 for (std::size_t j = 0; j < i + 1; ++j)
                 {

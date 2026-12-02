@@ -9,7 +9,7 @@
 | `task_naive` | OpenMP tasking without dependencies (OpenMP 3.0) |
 | `task_depend` | OpenMP tasking with `depend` clauses (OpenMP 4.0) |
 | `task_prio` | OpenMP tasking with `priority` clauses (OpenMP 4.5) (requires `OMP_MAX_TASK_PRIORITY` to be set at runtime) |
-| `task_domain` | One nested team per NUMA domain (the OpenMP places, needs `OMP_PLACES=numa_domains` and `OMP_PROC_BIND=spread,close`; otherwise a single, slower team); each team runs depend-tasks for its rows, cross-domain panel tiles awaited via atomic flags |
+| `task_domain` | One nested team per NUMA domain (the OpenMP places, needs `OMP_PLACES=numa_domains` and `OMP_PROC_BIND=spread,close`; otherwise a single, slower team); each team runs depend-tasks for its rows, cross-domain panel tiles awaited via `omp atomic` flags |
 
 ## Dependencies
 
