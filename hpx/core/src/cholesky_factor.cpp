@@ -206,6 +206,56 @@ void right_looking_cholesky_tiled_loop(Variant variant, Tiled_vector_matrix &til
                         trsm(tiles[k * n_tiles + k], tiles[m * n_tiles + k], N, N, Blas_trans, Blas_right);
                     });
 
+                // Triangular work: dynamic scheduling for load balance
+                hpx::experimental::for_loop(
+                    hpx::execution::par.with(hpx::execution::experimental::dynamic_chunk_size(1)),
+                    k + 1,
+                    n_tiles,
+                    [&](std::size_t m)
+                    {
+                        hpx::experimental::for_loop(
+                            hpx::execution::par,
+                            k + 1,
+                            m + 1,
+                            [&](std::size_t n)
+                            {
+                                if (n == m)
+                                {
+                                    // SYRK: A = A - B * B^T
+                                    syrk(tiles[m * n_tiles + m], tiles[m * n_tiles + k], N);
+                                }
+                                else
+                                {
+                                    // GEMM: C = C - A * B^T
+                                    gemm(tiles[m * n_tiles + k],
+                                         tiles[n * n_tiles + k],
+                                         tiles[m * n_tiles + n],
+                                         N,
+                                         N,
+                                         N,
+                                         Blas_no_trans,
+                                         Blas_trans);
+                                }
+                            });
+                    });
+            }
+            break;
+        case Variant::loop_flat:
+            for (std::size_t k = 0; k < n_tiles; k++)
+            {
+                // POTRF: Compute Cholesky factor L
+                potrf(tiles[k * n_tiles + k], N);
+
+                hpx::experimental::for_loop(
+                    hpx::execution::par,
+                    k + 1,
+                    n_tiles,
+                    [&](std::size_t m)
+                    {
+                        // TRSM:  Solve X * L^T = A
+                        trsm(tiles[k * n_tiles + k], tiles[m * n_tiles + k], N, N, Blas_trans, Blas_right);
+                    });
+
                 // Collapsed triangular (m, n) iteration space, scheduled dynamically
                 const std::size_t r = n_tiles - k - 1;
                 const std::size_t P = r * (r + 1) / 2;

@@ -122,7 +122,7 @@ int main(int argc, char *argv[])
                 }
                 ///////////////////////////////////////////////////////////////////////////
                 // loop
-                std::vector<std::string> loop_modes = { "loop_one", "loop_two" };
+                std::vector<std::string> loop_modes = { "loop_one", "loop_two", "loop_flat" };
                 for (const auto &mode : loop_modes)
                 {
                     auto tiled_matrix = gen_tiled_matrix(size, n_tiles);

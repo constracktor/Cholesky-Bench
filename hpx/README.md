@@ -7,7 +7,8 @@
 | `async_future` | Fully asynchronous tasking with dataflow using `hpx::shared_future<vector>` |
 | `sync_future` | Manually synchronized tasking with dataflow using `hpx::shared_future<vector>` |
 | `loop_one` | Naive fork-join with dynamic schedule for trailing-update |
-| `loop_two` | Collapsed fork-join with dynamic schedule for trailing-update |
+| `loop_two` | Nested fork-join (parallel loop over rows, inner parallel loop over columns) with dynamic schedule for trailing-update |
+| `loop_flat` | Flat fork-join over the collapsed triangular (m, n) space with dynamic schedule for trailing-update |
 | `async_void` | Fully asynchronous tasking with dataflow using `hpx::shared_future<void>` |
 
 ## Dependencies
