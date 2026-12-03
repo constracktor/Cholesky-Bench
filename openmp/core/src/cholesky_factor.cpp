@@ -297,7 +297,7 @@ void right_looking_cholesky_tiled(Variant variant, Tiled_vector_matrix &tiles)
             break;
         case Variant::task_domain:
             {
-                // Like task_prio, but with one nested team per NUMA domain. Each team creates (and runs) only the
+                // Like task_depend, but with one nested team per NUMA domain. Each team creates (and runs) only the
                 // tasks of its rows (row % n_domains == domain), so tasks run on the domain that holds their tiles.
                 // depend clauses do not work across teams: tiles of other domains are awaited through done flags
                 // (omp atomic). The creating thread spins, so each team needs >= 2 threads (see numa_domains).
@@ -316,11 +316,10 @@ void right_looking_cholesky_tiled(Variant variant, Tiled_vector_matrix &tiles)
                             for (std::size_t k = 0; k < n_tiles; ++k)
                             {
                                 std::vector<double> &tile_kk = tiles[k * n_tiles + k];
-                                const int potrf_prio = static_cast<int>(n_tiles - k);
                                 if (k % n_domains == domain)
                                 {
                                     // POTRF: Compute Cholesky factor L
-#pragma omp task depend(inout : tile_kk) priority(potrf_prio)
+#pragma omp task depend(inout : tile_kk)
                                     {
                                         potrf(tiles[k * n_tiles + k], N);
 #pragma omp atomic write release
@@ -343,7 +342,6 @@ void right_looking_cholesky_tiled(Variant variant, Tiled_vector_matrix &tiles)
                                     }
                                 }
 
-                                const int trsm_prio = potrf_prio - 1;
                                 for (std::size_t m = k + 1; m < n_tiles; ++m)
                                 {
                                     if (m % n_domains != domain)
@@ -352,7 +350,7 @@ void right_looking_cholesky_tiled(Variant variant, Tiled_vector_matrix &tiles)
                                     }
                                     std::vector<double> &tile_mk = tiles[m * n_tiles + k];
                                     // TRSM:  Solve X * L^T = A
-#pragma omp task depend(in : tile_kk) depend(inout : tile_mk) priority(trsm_prio)
+#pragma omp task depend(in : tile_kk) depend(inout : tile_mk)
                                     {
                                         trsm(tiles[k * n_tiles + k],
                                              tiles[m * n_tiles + k],
@@ -373,9 +371,8 @@ void right_looking_cholesky_tiled(Variant variant, Tiled_vector_matrix &tiles)
                                     }
                                     const std::vector<double> &tile_mk = tiles[m * n_tiles + k];
                                     std::vector<double> &tile_mm = tiles[m * n_tiles + m];
-                                    const int syrk_prio = (m == k + 1) ? trsm_prio : 1;
                                     // SYRK: A = A - B * B^T
-#pragma omp task depend(in : tile_mk) depend(inout : tile_mm) priority(syrk_prio)
+#pragma omp task depend(in : tile_mk) depend(inout : tile_mm)
                                     {
                                         syrk(tiles[m * n_tiles + m], tiles[m * n_tiles + k], N);
                                     }
@@ -399,10 +396,8 @@ void right_looking_cholesky_tiled(Variant variant, Tiled_vector_matrix &tiles)
                                         }
                                         const std::vector<double> &tile_nk = tiles[n * n_tiles + k];
                                         std::vector<double> &tile_mn = tiles[m * n_tiles + n];
-                                        // Lookahead: the next panel column gets a boost (task_prio: priority 0)
-                                        const int gemm_prio = (n == k + 1) ? trsm_prio : 0;
                                         // GEMM: C = C - A * B^T
-#pragma omp task depend(in : tile_mk, tile_nk) depend(inout : tile_mn) priority(gemm_prio)
+#pragma omp task depend(in : tile_mk, tile_nk) depend(inout : tile_mn)
                                         {
                                             gemm(tiles[m * n_tiles + k],
                                                  tiles[n * n_tiles + k],
