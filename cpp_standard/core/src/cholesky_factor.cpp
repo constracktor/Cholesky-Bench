@@ -10,6 +10,7 @@
 #include "task_backend.hpp"
 #include <cmath>
 #include <functional>
+#include <future>
 #include <iostream>
 
 namespace cpu
@@ -357,6 +358,171 @@ void right_looking_cholesky_tiled_void(Tiled_vector_matrix &tiles, Tiled_void_ma
                     Blas_trans);
             }
         }
+    }
+}
+
+void right_looking_cholesky_tiled_naive(Variant variant, Tiled_vector_matrix &tiles)
+{
+    // Tile parameters
+    const int N = static_cast<int>(isqrt_exact(tiles[0].size()));
+    const std::size_t n_tiles = isqrt_exact(tiles.size());
+
+    switch (variant)
+    {
+        case Variant::async_future_naive:
+            {
+                // done[i * n_tiles + j]: the last task that wrote tile (i, j); a task waits for the tasks it depends on
+                std::vector<std::shared_future<void>> done(n_tiles * n_tiles);
+                auto wait = [](const std::shared_future<void> &f)
+                {
+                    if (f.valid())
+                    {
+                        f.get();
+                    }
+                };
+                for (std::size_t k = 0; k < n_tiles; k++)
+                {
+                    // POTRF: Compute Cholesky factor L
+                    done[k * n_tiles + k] =
+                        std::async(std::launch::async,
+                                   [&tiles, wait, N, k, n_tiles, dep_a = done[k * n_tiles + k]]
+                                   {
+                                       wait(dep_a);
+                                       potrf(tiles[k * n_tiles + k], N);
+                                   })
+                            .share();
+                    for (std::size_t m = k + 1; m < n_tiles; m++)
+                    {
+                        // TRSM: Solve X * L^T = A
+                        done[m * n_tiles + k] =
+                            std::async(
+                                std::launch::async,
+                                [&tiles,
+                                 wait,
+                                 N,
+                                 k,
+                                 m,
+                                 n_tiles,
+                                 dep_l = done[k * n_tiles + k],
+                                 dep_a = done[m * n_tiles + k]]
+                                {
+                                    wait(dep_l);
+                                    wait(dep_a);
+                                    trsm(tiles[k * n_tiles + k], tiles[m * n_tiles + k], N, N, Blas_trans, Blas_right);
+                                })
+                                .share();
+                    }
+                    for (std::size_t m = k + 1; m < n_tiles; m++)
+                    {
+                        // SYRK: A = A - B * B^T
+                        done[m * n_tiles + m] =
+                            std::async(std::launch::async,
+                                       [&tiles,
+                                        wait,
+                                        N,
+                                        k,
+                                        m,
+                                        n_tiles,
+                                        dep_b = done[m * n_tiles + k],
+                                        dep_a = done[m * n_tiles + m]]
+                                       {
+                                           wait(dep_b);
+                                           wait(dep_a);
+                                           syrk(tiles[m * n_tiles + m], tiles[m * n_tiles + k], N);
+                                       })
+                                .share();
+                        for (std::size_t n = k + 1; n < m; n++)
+                        {
+                            // GEMM: C = C - A * B^T
+                            done[m * n_tiles + n] =
+                                std::async(
+                                    std::launch::async,
+                                    [&tiles,
+                                     wait,
+                                     N,
+                                     k,
+                                     m,
+                                     n,
+                                     n_tiles,
+                                     dep_a = done[m * n_tiles + k],
+                                     dep_b = done[n * n_tiles + k],
+                                     dep_c = done[m * n_tiles + n]]
+                                    {
+                                        wait(dep_a);
+                                        wait(dep_b);
+                                        wait(dep_c);
+                                        gemm(tiles[m * n_tiles + k],
+                                             tiles[n * n_tiles + k],
+                                             tiles[m * n_tiles + n],
+                                             N,
+                                             N,
+                                             N,
+                                             Blas_no_trans,
+                                             Blas_trans);
+                                    })
+                                    .share();
+                        }
+                    }
+                }
+                // Synchronize
+                for (const auto &f : done)
+                {
+                    wait(f);
+                }
+                break;
+            }
+        case Variant::sync_future_naive:
+            for (std::size_t k = 0; k < n_tiles; k++)
+            {
+                // POTRF: Compute Cholesky factor L
+                std::async(std::launch::async, [&] { potrf(tiles[k * n_tiles + k], N); }).get();
+
+                // TRSM: Solve X * L^T = A
+                std::vector<std::future<void>> phase;
+                for (std::size_t m = k + 1; m < n_tiles; m++)
+                {
+                    phase.push_back(std::async(
+                        std::launch::async,
+                        [&, m]
+                        { trsm(tiles[k * n_tiles + k], tiles[m * n_tiles + k], N, N, Blas_trans, Blas_right); }));
+                }
+                // Synchronize
+                for (auto &f : phase)
+                {
+                    f.get();
+                }
+                phase.clear();
+
+                for (std::size_t m = k + 1; m < n_tiles; m++)
+                {
+                    // SYRK: A = A - B * B^T
+                    phase.push_back(std::async(
+                        std::launch::async, [&, m] { syrk(tiles[m * n_tiles + m], tiles[m * n_tiles + k], N); }));
+                    for (std::size_t n = k + 1; n < m; n++)
+                    {
+                        // GEMM: C = C - A * B^T
+                        phase.push_back(std::async(std::launch::async,
+                                                   [&, m, n]
+                                                   {
+                                                       gemm(tiles[m * n_tiles + k],
+                                                            tiles[n * n_tiles + k],
+                                                            tiles[m * n_tiles + n],
+                                                            N,
+                                                            N,
+                                                            N,
+                                                            Blas_no_trans,
+                                                            Blas_trans);
+                                                   }));
+                    }
+                }
+                // Synchronize
+                for (auto &f : phase)
+                {
+                    f.get();
+                }
+            }
+            break;
+        default: std::cout << "Variant not supported.\n"; break;
     }
 }
 

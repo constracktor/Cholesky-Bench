@@ -44,5 +44,13 @@ double cholesky_loop(Tiled_vector_matrix &tiled_matrix, const std::string &varia
  */
 double cholesky_void(Tiled_vector_matrix &tiled_matrix, Tiled_void_matrix &dep_tiles);
 
+/**
+ * @brief Run the plain std::async Cholesky variants and return wall-clock time in seconds.
+ * @param tiled_matrix     flat lower-triangular tile data (mutated in-place)
+ * @param variant          async_future_naive or sync_future_naive
+ * @return elapsed time in seconds
+ */
+double cholesky_naive(Tiled_vector_matrix &tiled_matrix, const std::string &variant);
+
 }  // namespace cpu
 #endif  // end of CPU_FUNCTIONS_H

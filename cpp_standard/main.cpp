@@ -15,6 +15,7 @@
 #include <iostream>
 #include <stdexcept>
 #include <string>
+#include <system_error>
 #include <vector>
 
 #ifdef __GLIBC__
@@ -162,6 +163,9 @@ int main(int argc, char *argv[])
     const std::size_t STOP_TILES = opt.tiles_stop;
     const std::size_t STEP_TILES = 2;
 
+    // The plain std::async modes need one OS thread per task; above this many tiles they are skipped ("nan")
+    constexpr std::size_t MAX_NAIVE_TILES = 128;
+
     const bool OWNER_PLACED = opt.placement == "owner";
     std_backend::set_tile_placement(OWNER_PLACED);
 
@@ -267,6 +271,34 @@ int main(int argc, char *argv[])
                     double residual = cpu::cholesky_residual(size, n_tiles, tiles);
                     report_residual("async_void", residual);
 #endif
+                }
+                ///////////////////////////////////////////////////////////////////////////
+                // plain std::async tasks: one OS thread per task ("nan" when skipped or when threads run out)
+                std::vector<std::string> naive_modes = { "async_future_naive", "sync_future_naive" };
+                for (const auto &mode : naive_modes)
+                {
+                    header += ";" + mode;
+                    if (n_tiles > MAX_NAIVE_TILES)
+                    {
+                        values += ";nan";
+                        continue;
+                    }
+                    try
+                    {
+                        auto tiled_matrix = gen_tiled_matrix(size, n_tiles);
+                        auto cholesky_cpu = cpu::cholesky_naive(tiled_matrix, mode);
+
+                        values += ";" + std::to_string(cholesky_cpu);
+
+#ifdef ENABLE_VALIDATION
+                        double residual = cpu::cholesky_residual(size, n_tiles, tiled_matrix);
+                        report_residual(mode, residual);
+#endif
+                    }
+                    catch (const std::system_error &)
+                    {
+                        values += ";nan";  // the system refused to create another thread
+                    }
                 }
                 ///////////////////////////////////////////////////////////////////////////
                 // print/write header only once

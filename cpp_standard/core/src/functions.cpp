@@ -71,4 +71,15 @@ double cholesky_void(Tiled_vector_matrix &tiled_matrix, Tiled_void_matrix &dep_t
     return (stop - start).count() / 1e9;
 }
 
+double cholesky_naive(Tiled_vector_matrix &tiled_matrix, const std::string &variant)
+{
+    auto start = std::chrono::high_resolution_clock::now();
+    ///////////////////////////////////////////////////////////////////////////
+    // Launch Cholesky decomposition: K = L * L^T
+    right_looking_cholesky_tiled_naive(to_variant(variant), tiled_matrix);
+    ///////////////////////////////////////////////////////////////////////////
+    auto stop = std::chrono::high_resolution_clock::now();
+    return (stop - start).count() / 1e9;
+}
+
 }  // end of namespace cpu
