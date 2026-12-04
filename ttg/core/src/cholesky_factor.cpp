@@ -25,7 +25,7 @@ namespace
 // A tile is a row-major N×N block, as produced by gen_tile() and consumed by the BLAS wrappers.
 using Tile = std::vector<double>;
 
-// Task identifiers, as in the reference TTG potrf example.
+// Task identifiers
 using Key1 = ttg::MultiIndex<1>;  // POTRF(k)
 using Key2 = ttg::MultiIndex<2>;  // TRSM(m,k) / SYRK(k,m) / result
 using Key3 = ttg::MultiIndex<3>;  // GEMM(m,n,k)
@@ -250,8 +250,7 @@ double right_looking_cholesky_tiled_ttg(Tiled_vector_matrix &tiles)
     const std::size_t n_tiles = isqrt_exact(tiles.size());
     const int N = static_cast<int>(isqrt_exact(tiles[0].size()));
 
-    // Edges (named like the reference TTG potrf example). An edge may have several producers: the load task and the
-    // chain task feed the same input.
+    // An edge may have several producers: the load task and the chain task feed the same input.
     ttg::Edge<Key1, Tile> syrk_potrf("syrk_potrf");
     ttg::Edge<Key2, Tile> result("result"), potrf_trsm("potrf_trsm"), trsm_syrk("trsm_syrk"), gemm_trsm("gemm_trsm"),
         syrk_syrk("syrk_syrk");

@@ -17,15 +17,9 @@ namespace cpu
 {
 
 /**
- * @brief Right-looking tiled Cholesky expressed as a TTG task graph.
+ * @brief Right-looking tiled Cholesky as an asynchronous TTG task graph (load → POTRF → TRSM → SYRK/GEMM → result).
  *
- * The flat lower-triangular tile data in @p tiles is streamed into a dataflow
- * graph (dispatcher → POTRF → TRSM → SYRK/GEMM), factorized fully
- * asynchronously across the TTG worker threads, and written back in place.
- *
- * Only the asynchronous execution (invoke → fence) is timed; the one-time graph
- * construction is excluded so the result is comparable with the OpenMP/HPX
- * variants and the upstream TTG potrf benchmark.
+ * Only the execution (invoke → fence) is timed, not the graph construction.
  *
  * @param tiles  flat lower-triangular tile data (mutated in-place)
  * @return elapsed factorization time in seconds
@@ -33,11 +27,9 @@ namespace cpu
 double right_looking_cholesky_tiled_ttg(Tiled_vector_matrix &tiles);
 
 /**
- * @brief Barrier-synchronized right-looking tiled Cholesky on TTG.
+ * @brief Right-looking tiled Cholesky with a ttg::fence() after each POTRF, TRSM and SYRK/GEMM phase.
  *
- * Edge-less TTG tasks operate directly on the shared tile storage. Each step runs the POTRF, TRSM and
- * SYRK/GEMM phases one after another with a ttg::fence() after each phase, mirroring the HPX sync_future variant.
- * Only the execution (invoke -> fence) is timed; task construction is excluded.
+ * Edge-less tasks work directly on the shared tile storage. Only the execution is timed, not the task construction.
  *
  * @param tiles  flat lower-triangular tile data (mutated in-place)
  * @return elapsed factorization time in seconds

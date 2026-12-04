@@ -13,15 +13,7 @@ namespace cpu
 
 double cholesky_flow(Tiled_vector_matrix &tiled_matrix)
 {
-    ///////////////////////////////////////////////////////////////////////////
-    // Launch Cholesky decomposition: K = L * L^T
-    //
-    // The wall-clock measurement lives inside right_looking_cholesky_tiled_ttg,
-    // which times only the asynchronous execution (invoke -> fence) and excludes
-    // the one-time TTG graph construction. This keeps the reported runtime
-    // apples-to-apples with the OpenMP/HPX variants (which time the
-    // factorization only) and with the upstream TTG potrf benchmark.
-    ///////////////////////////////////////////////////////////////////////////
+    // Cholesky decomposition: K = L * L^T (the timing is done inside, graph construction excluded)
     return right_looking_cholesky_tiled_ttg(tiled_matrix);
 }
 

@@ -9,97 +9,42 @@
 #include <vector>
 
 #ifndef DISABLE_COMPUTATION
+#include <hwloc.h>
 #include <random>
-#endif
-
-#if defined(__linux__)
-#include <cctype>
-#include <cstdlib>
-#include <fstream>
-#include <string>
-#include <sys/syscall.h>
-#include <unistd.h>
 #endif
 
 namespace
 {
-#if defined(__linux__) && defined(SYS_set_mempolicy) && !defined(DISABLE_COMPUTATION)
-// Highest online NUMA node id + 1, parsed from a range list such as "0-7" or
-// "0,2-3"; 0 if it cannot be determined.
-unsigned long online_node_bits()
-{
-    std::ifstream f("/sys/devices/system/node/online");
-    std::string list;
-    if (!std::getline(f, list))
-    {
-        return 0;
-    }
-    unsigned long max_node = 0;
-    bool found = false;
-    const char *p = list.c_str();
-    while (*p)
-    {
-        if (!std::isdigit(static_cast<unsigned char>(*p)))
-        {
-            ++p;
-            continue;
-        }
-        char *end;
-        unsigned long hi = std::strtoul(p, &end, 10);
-        p = end;
-        if (*p == '-')
-        {
-            hi = std::strtoul(p + 1, &end, 10);
-            p = end;
-        }
-        max_node = hi > max_node ? hi : max_node;
-        found = true;
-    }
-    return found ? max_node + 1 : 0;
-}
-
-// Spread the pages of the tile storage round-robin over all online NUMA nodes
-// while the tiles are generated (the pages are first touched by the generating
-// thread). Without this, every tile lives on the NUMA node of the generating
-// thread and the memory-bound tasks of all other NUMA domains compete for one
-// node's memory bandwidth. Uses the raw syscall, so no libnuma is required.
-// The nodemask is sized from the online node count; if that is unknown or the
-// call fails (non-NUMA or restricted systems) interleaving is silently skipped.
+#ifndef DISABLE_COMPUTATION
+// Spread the pages of the tile storage round-robin over all NUMA nodes while the tiles are generated (the pages are
+// first touched by the generating thread). Without this, every tile lives on the NUMA node of the generating thread
+// and the memory-bound tasks of all other NUMA domains compete for one node's memory bandwidth. If the memory policy
+// cannot be set (e.g. no NUMA support), it is ignored.
 struct InterleavePolicy
 {
-    constexpr static int mpol_default = 0;
-    constexpr static int mpol_interleave = 3;
-    constexpr static unsigned long max_nodes = 1024;  // upper bound for a sane node count
-
     InterleavePolicy()
     {
-        const unsigned long bits = online_node_bits();
-        constexpr unsigned long word_bits = 8 * sizeof(unsigned long);
-        if (bits == 0 || bits > max_nodes)
-        {
-            return;
-        }
-        std::vector<unsigned long> mask((bits + word_bits - 1) / word_bits, 0UL);
-        for (unsigned long n = 0; n < bits; n++)
-        {
-            mask[n / word_bits] |= 1UL << (n % word_bits);
-        }
-        // The kernel reads maxnode - 1 bits of the mask.
-        active = syscall(SYS_set_mempolicy, mpol_interleave, mask.data(), bits + 1) == 0;
+        hwloc_topology_init(&topo);
+        hwloc_topology_load(topo);
+        hwloc_set_membind(topo,
+                          hwloc_topology_get_topology_nodeset(topo),
+                          HWLOC_MEMBIND_INTERLEAVE,
+                          HWLOC_MEMBIND_THREAD | HWLOC_MEMBIND_BYNODESET);
     }
 
     ~InterleavePolicy()
     {
-        if (active)
-        {
-            syscall(SYS_set_mempolicy, mpol_default, nullptr, 0UL);
-        }
+        hwloc_set_membind(topo,
+                          hwloc_topology_get_topology_nodeset(topo),
+                          HWLOC_MEMBIND_DEFAULT,
+                          HWLOC_MEMBIND_THREAD | HWLOC_MEMBIND_BYNODESET);
+        hwloc_topology_destroy(topo);
     }
 
     InterleavePolicy(const InterleavePolicy &) = delete;
     InterleavePolicy &operator=(const InterleavePolicy &) = delete;
 
-    bool active = false;
+    hwloc_topology_t topo;
 };
 #else
 struct InterleavePolicy

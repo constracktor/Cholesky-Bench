@@ -20,7 +20,8 @@ file(GLOB_RECURSE header_files CONFIGURE_DEPENDS include/*.hpp)
 target_sources(cholesky_core PRIVATE ${header_files})
 
 # Link TTG (PaRSEC backend) for the dataflow graph
-target_link_libraries(cholesky_core PUBLIC ttg-parsec)
+target_link_libraries(cholesky_core PUBLIC ttg-parsec ${HWLOC_LINK_LIBRARIES})
+target_include_directories(cholesky_core PUBLIC ${HWLOC_INCLUDE_DIRS})
 target_compile_definitions(cholesky_core PUBLIC TTG_USE_PARSEC=1)
 
 # Include directories
