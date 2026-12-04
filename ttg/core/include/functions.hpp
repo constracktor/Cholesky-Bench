@@ -9,7 +9,6 @@
 
 #pragma once
 
-#include <cstddef>
 #include <vector>
 
 using Tiled_vector_matrix = std::vector<std::vector<double>>;

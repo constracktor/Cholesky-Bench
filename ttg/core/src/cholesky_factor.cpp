@@ -10,10 +10,7 @@
 #include <cassert>
 #include <chrono>
 #include <cmath>
-#include <limits>
 #include <ttg.h>
-#include <ttg/serialization/std/tuple.h>
-#include <ttg/serialization/std/vector.h>
 #include <ttg/util/multiindex.h>
 #include <tuple>
 #include <utility>
@@ -344,37 +341,6 @@ double right_looking_cholesky_tiled_ttg(Tiled_vector_matrix &tiles)
     auto op_syrk = make_syrk(A, disp_syrk, trsm_syrk, syrk_syrk, syrk_potrf, syrk_syrk);
     auto op_gemm = make_gemm(A, disp_gemm, trsm_gemm_row, trsm_gemm_col, gemm_gemm, gemm_trsm, gemm_gemm);
     auto op_result = make_result(A, result);
-
-    // Priorities from DPLASMA (as in the upstream TTG potrf example): favor the
-    // critical path. Computed in signed arithmetic with the DPLASMA meaning of
-    // (m, n, k) = (row, column, step).
-    const long nt = static_cast<long>(n_tiles);
-    auto cube = [](long x) { return x * x * x; };
-    // Saturate instead of overflowing int for very large tile counts.
-    auto prio = [](long v)
-    {
-        constexpr long hi = std::numeric_limits<int>::max(), lo = std::numeric_limits<int>::min();
-        return static_cast<int>(v > hi ? hi : (v < lo ? lo : v));
-    };
-    op_potrf->set_priomap([nt, cube, prio](const Key1 &key) { return prio(cube(nt - static_cast<long>(key[0]))); });
-    op_trsm->set_priomap(
-        [nt, cube, prio](const Key2 &key)
-        {
-            const long m = key[0], k = key[1];
-            return prio(cube(nt - m) + 3 * (2 * nt - k - m - 1) * (m - k));
-        });
-    op_syrk->set_priomap(
-        [nt, cube, prio](const Key2 &key)
-        {
-            const long k = key[0], m = key[1];  // SYRK(k, m): step k, row m
-            return prio(cube(nt - m) + 3 * (m - k));
-        });
-    op_gemm->set_priomap(
-        [nt, cube, prio](const Key3 &key)
-        {
-            const long m = key[0], n = key[1], k = key[2];
-            return prio(cube(nt - m) + 3 * (2 * nt - m - n - 3) * (m - n) + 6 * (m - k));
-        });
 
     auto connected = ttg::make_graph_executable(op_load.get());
     assert(connected);

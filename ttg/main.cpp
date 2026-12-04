@@ -10,6 +10,7 @@
 #include "validate.hpp"
 #endif
 
+#include <algorithm>
 #include <cstdlib>
 #include <fstream>
 #include <hwloc.h>
@@ -42,18 +43,6 @@ std::size_t arg_value(int argc, char **argv, const std::string &name, std::size_
     }
     return fallback;
 }
-
-long arg_threads(int argc, char **argv)
-{
-    for (int i = 1; i + 1 < argc; ++i)
-    {
-        if (std::string("--threads") == argv[i])
-        {
-            return std::strtol(argv[i + 1], nullptr, 10);
-        }
-    }
-    return -1;  // let the runtime decide
-}
 }  // namespace
 
 int main(int argc, char *argv[])
@@ -70,67 +59,32 @@ int main(int argc, char *argv[])
     const std::size_t STOP_TILES = arg_value(argc, argv, "--tiles_stop", 32);
     const std::size_t STEP_TILES = 2;
 
-    const long nthreads = arg_threads(argc, argv);
+    const std::size_t nthreads = arg_value(argc, argv, "--threads", 0);  // 0: let the runtime decide
 
-    // Strip all custom args before passing argv to TTG's parser.
+    // Pass all other args to TTG's parser.
     static const std::vector<std::string> own_args = { "--threads",   "--loop",        "--size_start",
                                                        "--size_stop", "--tiles_start", "--tiles_stop" };
-    for (int i = 1; i + 1 < argc;)
+    std::vector<char *> ttg_argv = { argv[0] };
+    for (int i = 1; i < argc; ++i)
     {
-        bool matched = false;
-        for (const auto &name : own_args)
+        if (std::find(own_args.begin(), own_args.end(), argv[i]) != own_args.end())
         {
-            if (name == argv[i])
-            {
-                for (int j = i; j + 2 < argc; ++j)
-                {
-                    argv[j] = argv[j + 2];
-                }
-                argc -= 2;
-                matched = true;
-                break;
-            }
+            ++i;  // skip the value
         }
-        if (!matched)
+        else
         {
-            ++i;
+            ttg_argv.push_back(argv[i]);
         }
     }
+    int ttg_argc = static_cast<int>(ttg_argv.size());
 
-    ///////////////////////////////////////////////////////////////////////////
-    // Inject PaRSEC MCA options for physical-core-only thread binding.
-    // PaRSEC already defaults to parsec_hwloc_nb_real_cores() when nb_cores<=0,
-    // but binding must be opted in explicitly.
-    static const char *bind_key = "--mca";
-    static const char *bind_val = "bind_threads";
-    static const char *bind_on = "1";
-    bool has_bind = false;
-    for (int i = 1; i + 1 < argc; ++i)
-    {
-        if (std::string(bind_key) == argv[i] && std::string(bind_val) == argv[i + 1])
-        {
-            has_bind = true;
-        }
-    }
+    // Bind PaRSEC's worker threads to physical cores (PaRSEC requires opt-in; an explicit setting wins).
+    setenv("PARSEC_MCA_bind_threads", "1", 0);
 
-    std::vector<const char *> new_argv;
-    new_argv.reserve(static_cast<std::size_t>(argc) + 3);
-    for (int i = 0; i < argc; ++i)
-    {
-        new_argv.push_back(argv[i]);
-    }
-    if (!has_bind)
-    {
-        new_argv.push_back(bind_key);
-        new_argv.push_back(bind_val);
-        new_argv.push_back(bind_on);
-    }
-    int new_argc = static_cast<int>(new_argv.size());
-
-    ttg::initialize(new_argc, const_cast<char **>(new_argv.data()), static_cast<int>(nthreads));
+    ttg::initialize(ttg_argc, ttg_argv.data(), nthreads > 0 ? static_cast<int>(nthreads) : -1);
     const bool is_root = (ttg::default_execution_context().rank() == 0);
 
-    const std::size_t reported_threads = (nthreads > 0) ? static_cast<std::size_t>(nthreads) : physical_core_count();
+    const std::size_t reported_threads = (nthreads > 0) ? nthreads : physical_core_count();
 
     // print and write results
     bool HEADER_FLAG = true;
