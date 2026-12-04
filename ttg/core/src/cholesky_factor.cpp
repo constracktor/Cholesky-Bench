@@ -22,128 +22,79 @@ namespace cpu
 namespace
 {
 
-// A tile is a row-major N×N block stored contiguously, identical to the layout
-// produced by gen_tile() and consumed by the BLAS adapter wrappers.
+// A tile is a row-major N×N block, as produced by gen_tile() and consumed by the BLAS wrappers.
 using Tile = std::vector<double>;
 
-// Multi-dimensional task identifiers, mirroring the reference TTG potrf example.
+// Task identifiers, as in the reference TTG potrf example.
 using Key1 = ttg::MultiIndex<1>;  // POTRF(k)
-using Key2 = ttg::MultiIndex<2>;  // TRSM(m,k) / SYRK(k,m) / dispatch / result
+using Key2 = ttg::MultiIndex<2>;  // TRSM(m,k) / SYRK(k,m) / result
 using Key3 = ttg::MultiIndex<3>;  // GEMM(m,n,k)
 
-// Robust integer square root for exact squares.
+// Integer square root for exact squares.
 inline std::size_t isqrt_exact(std::size_t x)
 {
     return static_cast<std::size_t>(std::lround(std::sqrt(static_cast<double>(x))));
 }
 
-// Lightweight, shared-memory matrix descriptor. It owns no tile storage; it
-// only carries the tiling geometry and a pointer to the flat lower-triangular
-// storage so the load/result tasks can read and write it.
-struct TiledMatrix
+// Source task: sends every lower-triangular tile to the first task that uses it.
+auto make_load(Tiled_vector_matrix &tiles,
+               const std::size_t nt,
+               ttg::Edge<Key1, Tile> &to_potrf,
+               ttg::Edge<Key2, Tile> &to_trsm,
+               ttg::Edge<Key2, Tile> &to_syrk,
+               ttg::Edge<Key3, Tile> &to_gemm)
 {
-    std::size_t nt = 0;  // tiles per dimension
-    int nb = 0;          // tile size (rows == cols of a tile)
-    Tiled_vector_matrix *store = nullptr;
-
-    std::size_t rows() const { return nt; }
-
-    std::size_t cols() const { return nt; }
-
-    int tile_size() const { return nb; }
-
-    // Lower triangle only.
-    bool in_matrix(std::size_t row, std::size_t col) const { return col <= row; }
-};
-
-///////////////////////////////////////////////////////////////////////////////
-// Source task: inject every lower-triangular tile of the original matrix into
-// the graph on a Key2 edge, keyed by (row, col).
-///////////////////////////////////////////////////////////////////////////////
-auto make_load(TiledMatrix &A, ttg::Edge<Key2, Tile> &toop)
-{
-    auto f = [&A](std::tuple<ttg::Out<Key2, Tile>> &out)
+    auto f =
+        [&tiles,
+         nt](std::tuple<ttg::Out<Key1, Tile>, ttg::Out<Key2, Tile>, ttg::Out<Key2, Tile>, ttg::Out<Key3, Tile>> &out)
     {
-        for (std::size_t i = 0; i < A.rows(); ++i)
+        for (std::size_t i = 0; i < nt; ++i)
         {
-            for (std::size_t j = 0; j < A.cols() && A.in_matrix(i, j); ++j)
+            for (std::size_t j = 0; j <= i; ++j)
             {
-                // Move the original tile into the graph (the result task writes
-                // the factor back into the same slot). This mirrors the
-                // upstream make_load_tt, which moves its tiles in rather than
-                // deep-copying them.
-                ttg::send<0>(Key2{ i, j }, std::move((*A.store)[i * A.nt + j]), out);
+                // Move the tile into the graph; the result task moves the factor back into the same slot.
+                Tile &tile = tiles[i * nt + j];
+                if (i == 0 && j == 0)
+                {
+                    ttg::send<0>(Key1{ 0 }, std::move(tile), out);  // POTRF(0)
+                }
+                else if (i == j)
+                {
+                    ttg::send<2>(Key2{ 0, i }, std::move(tile), out);  // SYRK(0, i) starts the update chain
+                }
+                else if (j == 0)
+                {
+                    ttg::send<1>(Key2{ i, 0 }, std::move(tile), out);  // TRSM(i, 0)
+                }
+                else
+                {
+                    ttg::send<3>(Key3{ i, j, 0 }, std::move(tile), out);  // GEMM(i, j, 0) starts the update chain
+                }
             }
         }
     };
-    return ttg::make_tt<void>(f, ttg::edges(), ttg::edges(toop), "Load Matrix", {}, { "To Dispatch" });
-}
-
-///////////////////////////////////////////////////////////////////////////////
-// Dispatcher: route each incoming original tile to the first task that
-// consumes it (POTRF, TRSM, SYRK or GEMM).
-///////////////////////////////////////////////////////////////////////////////
-auto make_dispatcher(ttg::Edge<Key2, Tile> &input,
-                     ttg::Edge<Key1, Tile> &to_potrf,
-                     ttg::Edge<Key2, Tile> &to_trsm,
-                     ttg::Edge<Key2, Tile> &to_syrk,
-                     ttg::Edge<Key3, Tile> &to_gemm)
-{
-    auto f =
-        [=](const Key2 &key,
-            Tile &&tile,
-            std::tuple<ttg::Out<Key1, Tile>, ttg::Out<Key2, Tile>, ttg::Out<Key2, Tile>, ttg::Out<Key3, Tile>> &out)
-    {
-        if (0 == key[0] && 0 == key[1])
-        {
-            // First diagonal element goes straight to POTRF.
-            ttg::send<0>(Key1{ key[0] }, std::move(tile), out);
-            return;
-        }
-        if (key[0] == key[1])
-        {
-            // Remaining diagonal elements start a SYRK accumulation chain.
-            ttg::send<2>(Key2{ 0, key[0] }, std::move(tile), out);
-            return;
-        }
-        // Lower triangle only.
-        assert(key[0] > key[1]);
-        if (0 == key[1])
-        {
-            // First column goes to TRSM directly.
-            ttg::send<1>(key, std::move(tile), out);
-            return;
-        }
-        // Everything else starts a GEMM accumulation chain.
-        ttg::send<3>(Key3{ key[0], key[1], 0 }, std::move(tile), out);
-    };
-    return ttg::make_tt(
+    return ttg::make_tt<void>(
         f,
-        ttg::edges(input),
+        ttg::edges(),
         ttg::edges(to_potrf, to_trsm, to_syrk, to_gemm),
-        "Dispatch",
-        { "Input" },
+        "Load Matrix",
+        {},
         { "POTRF", "TRSM", "SYRK", "GEMM" });
 }
 
-///////////////////////////////////////////////////////////////////////////////
-// POTRF: factorize the diagonal tile, then feed its column of TRSM tasks.
-///////////////////////////////////////////////////////////////////////////////
-auto make_potrf(TiledMatrix &A,
-                ttg::Edge<Key1, Tile> &input_disp,     // from the dispatcher
-                ttg::Edge<Key1, Tile> &input,          // from the final SYRK of the column
+// POTRF: factorize the diagonal tile, then feed the TRSM of every tile below it.
+auto make_potrf(const std::size_t nt,
+                const int N,
+                ttg::Edge<Key1, Tile> &input,          // from load / the last SYRK of the tile
                 ttg::Edge<Key2, Tile> &output_trsm,    // to TRSM
-                ttg::Edge<Key2, Tile> &output_result)  // to result writer
+                ttg::Edge<Key2, Tile> &output_result)  // to result
 {
-    const int N = A.tile_size();
-    const std::size_t nt = A.rows();
     auto f = [=](const Key1 &key, Tile &&tile_kk, std::tuple<ttg::Out<Key2, Tile>, ttg::Out<Key2, Tile>> &out)
     {
         const std::size_t K = key[0];
         potrf(tile_kk, N);
 
-        // Successors: TRSM(m, K) for every m below the diagonal.
-        std::vector<Key2> keylist;
+        std::vector<Key2> keylist;  // TRSM(m, K) for every m below the diagonal
         keylist.reserve(nt - K);
         for (std::size_t m = K + 1; m < nt; ++m)
         {
@@ -153,27 +104,23 @@ auto make_potrf(TiledMatrix &A,
     };
     return ttg::make_tt(
         f,
-        ttg::edges(ttg::fuse(input, input_disp)),
+        ttg::edges(input),
         ttg::edges(output_result, output_trsm),
         "POTRF",
-        { "tile_kk/dispatcher" },
+        { "tile_kk" },
         { "output_result", "output_trsm" });
 }
 
-///////////////////////////////////////////////////////////////////////////////
-// TRSM: triangular solve of an off-diagonal tile against the diagonal factor.
-///////////////////////////////////////////////////////////////////////////////
-auto make_trsm(TiledMatrix &A,
-               ttg::Edge<Key2, Tile> &input_disp,     // from the dispatcher
+// TRSM: solve an off-diagonal tile against the diagonal factor, then feed the SYRK and GEMMs that use it.
+auto make_trsm(const std::size_t nt,
+               const int N,
                ttg::Edge<Key2, Tile> &input_kk,       // from POTRF
-               ttg::Edge<Key2, Tile> &input_mk,       // from the previous GEMM
+               ttg::Edge<Key2, Tile> &input_mk,       // from load / the last GEMM of the tile
                ttg::Edge<Key2, Tile> &output_diag,    // to SYRK
-               ttg::Edge<Key3, Tile> &output_row,     // to GEMM (as left operand)
-               ttg::Edge<Key3, Tile> &output_col,     // to GEMM (as right operand)
-               ttg::Edge<Key2, Tile> &output_result)  // to result writer
+               ttg::Edge<Key3, Tile> &output_row,     // to GEMM (left operand)
+               ttg::Edge<Key3, Tile> &output_col,     // to GEMM (right operand)
+               ttg::Edge<Key2, Tile> &output_result)  // to result
 {
-    const int N = A.tile_size();
-    const std::size_t nt = A.rows();
     auto f =
         [=](const Key2 &key,
             const Tile &tile_kk,
@@ -183,7 +130,7 @@ auto make_trsm(TiledMatrix &A,
         const std::size_t M = key[0];
         const std::size_t K = key[1];
 
-        // Solve X * L_kk^T = A_mk  (side = right, lower, transpose).
+        // Solve X * L_kk^T = A_mk
         trsm(tile_kk, tile_mk, N, N, Blas_trans, Blas_right);
 
         std::vector<Key3> keylist_row;  // GEMM(M, n, K) for K < n < M
@@ -204,26 +151,20 @@ auto make_trsm(TiledMatrix &A,
     };
     return ttg::make_tt(
         f,
-        ttg::edges(input_kk, ttg::fuse(input_mk, input_disp)),
+        ttg::edges(input_kk, input_mk),
         ttg::edges(output_result, output_diag, output_row, output_col),
         "TRSM",
-        { "tile_kk", "tile_mk/dispatcher" },
+        { "tile_kk", "tile_mk" },
         { "output_result", "output_diag", "output_row", "output_col" });
 }
 
-///////////////////////////////////////////////////////////////////////////////
-// SYRK: accumulate the diagonal trailing update A_mm -= L_mk * L_mk^T.
-// The diagonal tile travels down a k-chain; when fully updated it is handed to
-// the next POTRF.
-///////////////////////////////////////////////////////////////////////////////
-auto make_syrk(TiledMatrix &A,
-               ttg::Edge<Key2, Tile> &input_disp,    // from the dispatcher
+// SYRK: A_mm -= L_mk * L_mk^T. The diagonal tile travels down a chain over k; the last update hands it to POTRF.
+auto make_syrk(const int N,
                ttg::Edge<Key2, Tile> &input_mk,      // from TRSM
-               ttg::Edge<Key2, Tile> &input_kk,      // from the previous SYRK
+               ttg::Edge<Key2, Tile> &input_kk,      // from load / the previous SYRK
                ttg::Edge<Key1, Tile> &output_potrf,  // to POTRF
                ttg::Edge<Key2, Tile> &output_syrk)   // to the next SYRK
 {
-    const int N = A.tile_size();
     auto f = [=](const Key2 &key,
                  const Tile &tile_mk,
                  Tile &&tile_kk,
@@ -236,38 +177,30 @@ auto make_syrk(TiledMatrix &A,
 
         if (M == K + 1)
         {
-            // Diagonal tile is fully updated: factorize it next.
-            ttg::send<0>(Key1{ K + 1 }, std::move(tile_kk), out);
+            ttg::send<0>(Key1{ K + 1 }, std::move(tile_kk), out);  // fully updated: factorize next
         }
         else
         {
-            // Continue accumulating with the next column's TRSM result.
-            ttg::send<1>(Key2{ K + 1, M }, std::move(tile_kk), out);
+            ttg::send<1>(Key2{ K + 1, M }, std::move(tile_kk), out);  // next update
         }
     };
     return ttg::make_tt(
         f,
-        ttg::edges(input_mk, ttg::fuse(input_kk, input_disp)),
+        ttg::edges(input_mk, input_kk),
         ttg::edges(output_potrf, output_syrk),
         "SYRK",
-        { "tile_mk", "tile_kk/dispatcher" },
+        { "tile_mk", "tile_kk" },
         { "output_potrf", "output_syrk" });
 }
 
-///////////////////////////////////////////////////////////////////////////////
-// GEMM: accumulate the off-diagonal trailing update A_mn -= L_mk * L_nk^T.
-// The tile travels down a k-chain; when fully updated for its column it is
-// handed to the TRSM that finalizes it.
-///////////////////////////////////////////////////////////////////////////////
-auto make_gemm(TiledMatrix &A,
-               ttg::Edge<Key3, Tile> &input_disp,   // from the dispatcher
+// GEMM: A_mn -= L_mk * L_nk^T. The tile travels down a chain over k; the last update hands it to its TRSM.
+auto make_gemm(const int N,
                ttg::Edge<Key3, Tile> &input_mk,     // from TRSM (row)
-               ttg::Edge<Key3, Tile> &input_nk,     // from TRSM (col)
-               ttg::Edge<Key3, Tile> &input_mn,     // from the previous GEMM
+               ttg::Edge<Key3, Tile> &input_nk,     // from TRSM (column)
+               ttg::Edge<Key3, Tile> &input_mn,     // from load / the previous GEMM
                ttg::Edge<Key2, Tile> &output_trsm,  // to TRSM
                ttg::Edge<Key3, Tile> &output_gemm)  // to the next GEMM
 {
-    const int N = A.tile_size();
     auto f = [=](const Key3 &key,
                  const Tile &tile_mk,
                  const Tile &tile_nk,
@@ -283,36 +216,29 @@ auto make_gemm(TiledMatrix &A,
 
         if (Ncol == K + 1)
         {
-            // Fully updated for its column: hand to TRSM.
-            ttg::send<0>(Key2{ M, Ncol }, std::move(tile_mn), out);
+            ttg::send<0>(Key2{ M, Ncol }, std::move(tile_mn), out);  // fully updated: solve next
         }
         else
         {
-            // Continue accumulating across the next k.
-            ttg::send<1>(Key3{ M, Ncol, K + 1 }, std::move(tile_mn), out);
+            ttg::send<1>(Key3{ M, Ncol, K + 1 }, std::move(tile_mn), out);  // next update
         }
     };
     return ttg::make_tt(
         f,
-        ttg::edges(input_mk, input_nk, ttg::fuse(input_disp, input_mn)),
+        ttg::edges(input_mk, input_nk, input_mn),
         ttg::edges(output_trsm, output_gemm),
         "GEMM",
-        { "input_mk", "input_nk", "input_mn/dispatcher" },
+        { "input_mk", "input_nk", "input_mn" },
         { "output_trsm", "output_gemm" });
 }
 
-///////////////////////////////////////////////////////////////////////////////
-// Sink task: write each finalized tile back into the flat storage so the
-// residual check can read it.
-///////////////////////////////////////////////////////////////////////////////
-auto make_result(TiledMatrix &A, ttg::Edge<Key2, Tile> &result)
+// Sink task: moves each finished tile back into the flat storage.
+auto make_result(Tiled_vector_matrix &tiles, const std::size_t nt, ttg::Edge<Key2, Tile> &result)
 {
-    auto f = [&A](const Key2 &key, Tile &&tile, std::tuple<> &out)
+    auto f = [&tiles, nt](const Key2 &key, Tile &&tile, std::tuple<> &out)
     {
         (void) out;
-        const std::size_t I = key[0];
-        const std::size_t J = key[1];
-        (*A.store)[I * A.nt + J] = std::move(tile);
+        tiles[key[0] * nt + key[1]] = std::move(tile);
     };
     return ttg::make_tt(f, ttg::edges(result), ttg::edges(), "Result", { "result" }, {});
 }
@@ -322,34 +248,27 @@ auto make_result(TiledMatrix &A, ttg::Edge<Key2, Tile> &result)
 double right_looking_cholesky_tiled_ttg(Tiled_vector_matrix &tiles)
 {
     const std::size_t n_tiles = isqrt_exact(tiles.size());
-    const int nb = static_cast<int>(isqrt_exact(tiles[0].size()));
+    const int N = static_cast<int>(isqrt_exact(tiles[0].size()));
 
-    TiledMatrix A{ n_tiles, nb, &tiles };
+    // Edges (named like the reference TTG potrf example). An edge may have several producers: the load task and the
+    // chain task feed the same input.
+    ttg::Edge<Key1, Tile> syrk_potrf("syrk_potrf");
+    ttg::Edge<Key2, Tile> result("result"), potrf_trsm("potrf_trsm"), trsm_syrk("trsm_syrk"), gemm_trsm("gemm_trsm"),
+        syrk_syrk("syrk_syrk");
+    ttg::Edge<Key3, Tile> gemm_gemm("gemm_gemm"), trsm_gemm_row("trsm_gemm_row"), trsm_gemm_col("trsm_gemm_col");
 
-    // Edges (named like the reference TTG potrf example).
-    ttg::Edge<Key1, Tile> syrk_potrf("syrk_potrf"), disp_potrf("disp_potrf");
-    ttg::Edge<Key2, Tile> startup("startup"), result("result");
-    ttg::Edge<Key2, Tile> potrf_trsm("potrf_trsm"), trsm_syrk("trsm_syrk"), gemm_trsm("gemm_trsm"),
-        syrk_syrk("syrk_syrk"), disp_trsm("disp_trsm"), disp_syrk("disp_syrk");
-    ttg::Edge<Key3, Tile> gemm_gemm("gemm_gemm"), trsm_gemm_row("trsm_gemm_row"), trsm_gemm_col("trsm_gemm_col"),
-        disp_gemm("disp_gemm");
-
-    auto op_load = make_load(A, startup);
-    auto op_disp = make_dispatcher(startup, disp_potrf, disp_trsm, disp_syrk, disp_gemm);
-    auto op_potrf = make_potrf(A, disp_potrf, syrk_potrf, potrf_trsm, result);
-    auto op_trsm = make_trsm(A, disp_trsm, potrf_trsm, gemm_trsm, trsm_syrk, trsm_gemm_row, trsm_gemm_col, result);
-    auto op_syrk = make_syrk(A, disp_syrk, trsm_syrk, syrk_syrk, syrk_potrf, syrk_syrk);
-    auto op_gemm = make_gemm(A, disp_gemm, trsm_gemm_row, trsm_gemm_col, gemm_gemm, gemm_trsm, gemm_gemm);
-    auto op_result = make_result(A, result);
+    auto op_load = make_load(tiles, n_tiles, syrk_potrf, gemm_trsm, syrk_syrk, gemm_gemm);
+    auto op_potrf = make_potrf(n_tiles, N, syrk_potrf, potrf_trsm, result);
+    auto op_trsm = make_trsm(n_tiles, N, potrf_trsm, gemm_trsm, trsm_syrk, trsm_gemm_row, trsm_gemm_col, result);
+    auto op_syrk = make_syrk(N, trsm_syrk, syrk_syrk, syrk_potrf, syrk_syrk);
+    auto op_gemm = make_gemm(N, trsm_gemm_row, trsm_gemm_col, gemm_gemm, gemm_trsm, gemm_gemm);
+    auto op_result = make_result(tiles, n_tiles, result);
 
     auto connected = ttg::make_graph_executable(op_load.get());
     assert(connected);
     (void) connected;
 
-    // Time only the asynchronous factorization (invoke -> fence), excluding the
-    // one-time graph construction above. This matches both the upstream TTG
-    // potrf benchmark and the factorization-only timing of the OpenMP/HPX
-    // variants, so the runtimes are directly comparable.
+    // Time only the asynchronous factorization (invoke -> fence), not the graph construction above.
     auto start = std::chrono::high_resolution_clock::now();
     ttg::execute();
     if (ttg::default_execution_context().rank() == 0)
@@ -364,70 +283,51 @@ double right_looking_cholesky_tiled_ttg(Tiled_vector_matrix &tiles)
 namespace
 {
 
-///////////////////////////////////////////////////////////////////////////////
-// Barrier-synchronized variant: edge-less tasks that read and write the shared
-// tile storage directly. Dependencies are enforced by the caller, which runs
-// one phase (all tasks of POTRF, TRSM or the trailing update) at a time and
-// fences in between.
-///////////////////////////////////////////////////////////////////////////////
-auto make_potrf_sync(TiledMatrix &A)
+// Barrier-synchronized variant: edge-less tasks that work directly on the shared tile storage. The caller runs
+// one phase (all POTRF, TRSM or update tasks of a step) at a time and fences in between.
+auto make_potrf_sync(Tiled_vector_matrix &tiles, const std::size_t nt, const int N)
 {
-    const int N = A.tile_size();
-    const std::size_t nt = A.rows();
-    auto f = [&A, N, nt](const Key1 &key, std::tuple<> &out)
+    auto f = [&tiles, nt, N](const Key1 &key, std::tuple<> &out)
     {
         (void) out;
-        potrf((*A.store)[key[0] * nt + key[0]], N);
+        potrf(tiles[key[0] * nt + key[0]], N);
     };
     return ttg::make_tt<Key1>(f, ttg::edges(), ttg::edges(), "POTRF sync");
 }
 
-auto make_trsm_sync(TiledMatrix &A)
+auto make_trsm_sync(Tiled_vector_matrix &tiles, const std::size_t nt, const int N)
 {
-    const int N = A.tile_size();
-    const std::size_t nt = A.rows();
-    auto f = [&A, N, nt](const Key2 &key, std::tuple<> &out)
+    auto f = [&tiles, nt, N](const Key2 &key, std::tuple<> &out)
     {
         (void) out;
         const std::size_t M = key[0];
         const std::size_t K = key[1];
-        trsm((*A.store)[K * nt + K], (*A.store)[M * nt + K], N, N, Blas_trans, Blas_right);
+        trsm(tiles[K * nt + K], tiles[M * nt + K], N, N, Blas_trans, Blas_right);
     };
     return ttg::make_tt<Key2>(f, ttg::edges(), ttg::edges(), "TRSM sync");
 }
 
-auto make_syrk_sync(TiledMatrix &A)
+auto make_syrk_sync(Tiled_vector_matrix &tiles, const std::size_t nt, const int N)
 {
-    const int N = A.tile_size();
-    const std::size_t nt = A.rows();
-    auto f = [&A, N, nt](const Key2 &key, std::tuple<> &out)
+    auto f = [&tiles, nt, N](const Key2 &key, std::tuple<> &out)
     {
         (void) out;
         const std::size_t M = key[0];
         const std::size_t K = key[1];
-        syrk((*A.store)[M * nt + M], (*A.store)[M * nt + K], N);
+        syrk(tiles[M * nt + M], tiles[M * nt + K], N);
     };
     return ttg::make_tt<Key2>(f, ttg::edges(), ttg::edges(), "SYRK sync");
 }
 
-auto make_gemm_sync(TiledMatrix &A)
+auto make_gemm_sync(Tiled_vector_matrix &tiles, const std::size_t nt, const int N)
 {
-    const int N = A.tile_size();
-    const std::size_t nt = A.rows();
-    auto f = [&A, N, nt](const Key3 &key, std::tuple<> &out)
+    auto f = [&tiles, nt, N](const Key3 &key, std::tuple<> &out)
     {
         (void) out;
         const std::size_t M = key[0];
         const std::size_t Ncol = key[1];
         const std::size_t K = key[2];
-        gemm((*A.store)[M * nt + K],
-             (*A.store)[Ncol * nt + K],
-             (*A.store)[M * nt + Ncol],
-             N,
-             N,
-             N,
-             Blas_no_trans,
-             Blas_trans);
+        gemm(tiles[M * nt + K], tiles[Ncol * nt + K], tiles[M * nt + Ncol], N, N, N, Blas_no_trans, Blas_trans);
     };
     return ttg::make_tt<Key3>(f, ttg::edges(), ttg::edges(), "GEMM sync");
 }
@@ -437,14 +337,12 @@ auto make_gemm_sync(TiledMatrix &A)
 double right_looking_cholesky_tiled_ttg_sync(Tiled_vector_matrix &tiles)
 {
     const std::size_t n_tiles = isqrt_exact(tiles.size());
-    const int nb = static_cast<int>(isqrt_exact(tiles[0].size()));
+    const int N = static_cast<int>(isqrt_exact(tiles[0].size()));
 
-    TiledMatrix A{ n_tiles, nb, &tiles };
-
-    auto op_potrf = make_potrf_sync(A);
-    auto op_trsm = make_trsm_sync(A);
-    auto op_syrk = make_syrk_sync(A);
-    auto op_gemm = make_gemm_sync(A);
+    auto op_potrf = make_potrf_sync(tiles, n_tiles, N);
+    auto op_trsm = make_trsm_sync(tiles, n_tiles, N);
+    auto op_syrk = make_syrk_sync(tiles, n_tiles, N);
+    auto op_gemm = make_gemm_sync(tiles, n_tiles, N);
 
     for (auto *op : { static_cast<ttg::TTBase *>(op_potrf.get()),
                       static_cast<ttg::TTBase *>(op_trsm.get()),
@@ -456,8 +354,7 @@ double right_looking_cholesky_tiled_ttg_sync(Tiled_vector_matrix &tiles)
         (void) connected;
     }
 
-    // Time the execution only (graph construction above is excluded), as in the
-    // asynchronous variant.
+    // Time the execution only, not the graph construction above.
     auto start = std::chrono::high_resolution_clock::now();
     ttg::execute();
     const bool root = (ttg::default_execution_context().rank() == 0);
