@@ -145,7 +145,6 @@ void register_tiles(Tiled_vector_matrix &tiles, Tile_handles &handles)
 void submit_right_looking_cholesky(Tile_handles &handles, std::size_t n_tiles)
 {
     Codelets &cl = codelets();
-    placement::set_problem(n_tiles);
     for (std::size_t k = 0; k < n_tiles; k++)
     {
         // POTRF: Compute Cholesky factor L
@@ -194,7 +193,6 @@ void submit_right_looking_cholesky(Tile_handles &handles, std::size_t n_tiles)
 void submit_right_looking_cholesky_sync(Tile_handles &handles, std::size_t n_tiles)
 {
     Codelets &cl = codelets();
-    placement::set_problem(n_tiles);
     for (std::size_t k = 0; k < n_tiles; k++)
     {
         // POTRF: Compute Cholesky factor L

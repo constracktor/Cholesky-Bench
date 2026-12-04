@@ -28,7 +28,8 @@ std::vector<double> gen_tile(std::size_t row, std::size_t col, std::size_t N, st
  * @brief Generate a Tiled_vector_matrix of filled vectors
  * @param problem_size total dimension of the matrix
  * @param n_tiles    tiles per dimension
+ * @param owner_placed generate each tile on the worker that owns it (first touch), or round-robin on unbound threads
  * @return Tiled matrix where lower triangle populated with filled vector
  */
-Tiled_vector_matrix gen_tiled_matrix(std::size_t problem_size, std::size_t n_tiles);
+Tiled_vector_matrix gen_tiled_matrix(std::size_t problem_size, std::size_t n_tiles, bool owner_placed);
 #endif

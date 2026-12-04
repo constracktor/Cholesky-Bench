@@ -68,7 +68,7 @@ std::vector<double> gen_tile(std::size_t row, std::size_t col, std::size_t N, st
 #endif
 }
 
-Tiled_vector_matrix gen_tiled_matrix(std::size_t problem_size, std::size_t n_tiles)
+Tiled_vector_matrix gen_tiled_matrix(std::size_t problem_size, std::size_t n_tiles, bool owner_placed)
 {
     // Tiled data structure
     Tiled_vector_matrix tiled_matrix;
@@ -80,19 +80,27 @@ Tiled_vector_matrix gen_tiled_matrix(std::size_t problem_size, std::size_t n_til
     (void) problem_size;
 #else
     std::size_t tile_size = problem_size / n_tiles;
-    // One thread per worker, bound to the worker's CPU, generates the tiles the worker owns.
+    // One thread per worker generates the tiles the worker owns. With owner placement the thread is bound to the
+    // worker's CPU (first touch puts the pages in its NUMA domain); otherwise it is unbound and the tiles are
+    // dealt out round-robin.
+    const int n_workers = static_cast<int>(starpu_cpu_worker_get_count());
     std::vector<std::thread> threads;
-    for (int w = 0; w < static_cast<int>(starpu_cpu_worker_get_count()); ++w)
+    for (int w = 0; w < n_workers; ++w)
     {
         threads.emplace_back(
             [&, w]
             {
-                placement::bind_to_worker(w);
+                if (owner_placed)
+                {
+                    placement::bind_to_worker(w);
+                }
                 for (std::size_t i = 0; i < n_tiles; i++)
                 {
                     for (std::size_t j = 0; j <= i; j++)
                     {
-                        if (placement::owner_worker(i, j) == w)
+                        const int owner = owner_placed ? placement::owner_worker(i, j)
+                                                       : static_cast<int>((i * n_tiles + j) % n_workers);
+                        if (owner == w)
                         {
                             tiled_matrix[i * n_tiles + j] = gen_tile(i, j, tile_size, n_tiles);
                         }

@@ -44,12 +44,6 @@ std::size_t arg_value(int argc, char **argv, const std::string &name, std::size_
     const char *value = find_arg(argc, argv, name);
     return value ? static_cast<std::size_t>(std::strtoull(value, nullptr, 10)) : fallback;
 }
-
-long arg_threads(int argc, char **argv)
-{
-    const char *value = find_arg(argc, argv, "--threads");
-    return value ? std::strtol(value, nullptr, 10) : -1;  // -1: let the runtime decide
-}
 }  // namespace
 
 int main(int argc, char *argv[])
@@ -66,7 +60,17 @@ int main(int argc, char *argv[])
     const std::size_t STOP_TILES = arg_value(argc, argv, "--tiles_stop", 32);
     const std::size_t STEP_TILES = 2;
 
-    const long nthreads = arg_threads(argc, argv);
+    const std::size_t nthreads = arg_value(argc, argv, "--threads", 0);  // 0: let the runtime decide
+
+    // Tile/task placement: owner (tiles generated on and tasks restricted to the NUMA domain of the tile owner) or none
+    const char *placement_arg = find_arg(argc, argv, "--placement");
+    const std::string PLACEMENT = placement_arg ? placement_arg : "owner";
+    if (PLACEMENT != "owner" && PLACEMENT != "none")
+    {
+        std::cerr << "Unknown --placement '" << PLACEMENT << "' (expected owner or none)" << std::endl;
+        return 1;
+    }
+    const bool OWNER_PLACED = PLACEMENT == "owner";
 
     ///////////////////////////////////////////////////////////////////////////
     // Initialize StarPU: CPU workers only. The scheduler is chosen via the
@@ -75,7 +79,7 @@ int main(int argc, char *argv[])
     // task submission becomes the bottleneck. StarPU then uses one worker less than the cores it may use.
     // Only done for larger thread counts (with few workers it would leave none or too few).
     // This default can be overridden via the environment (STARPU_MAIN_THREAD_BIND).
-    if (nthreads <= 0 ? std::thread::hardware_concurrency() >= 8 : nthreads >= 8)
+    if (nthreads == 0 ? std::thread::hardware_concurrency() >= 8 : nthreads >= 8)
     {
         setenv("STARPU_MAIN_THREAD_BIND", "1", 0);
     }
@@ -89,11 +93,12 @@ int main(int argc, char *argv[])
     }
     STARPU_CHECK_RETURN_VALUE(starpu_init(&conf), "starpu_init");
     placement::init();
+    placement::set_placement(OWNER_PLACED);
 
     // STARPU_NCPU in the environment overrides --threads, so always report the actual worker count.
     const std::size_t reported_threads = static_cast<std::size_t>(starpu_cpu_worker_get_count());
     std::cout << "[starpu] scheduler=" << starpu_sched_get_sched_policy()->policy_name
-              << " workers=" << reported_threads << std::endl;
+              << " workers=" << reported_threads << " placement=" << PLACEMENT << std::endl;
 
     // print and write results
     bool HEADER_FLAG = true;
@@ -105,6 +110,10 @@ int main(int argc, char *argv[])
     if (START_SIZE != STOP_SIZE)
     {
         runtime_file_path += std::string("size_");
+    }
+    if (!OWNER_PLACED)
+    {
+        runtime_file_path += std::string("noplace_");
     }
     runtime_file_path += std::to_string(LOOP) + std::string(".txt");
     std::ofstream runtime_file(runtime_file_path, std::ios_base::app);
@@ -140,7 +149,7 @@ int main(int argc, char *argv[])
                 ///////////////////////////////////////////////////////////////////////////
                 // StarPU sequential task flow (asynchronous)
                 {
-                    auto tiled_matrix = gen_tiled_matrix(size, n_tiles);
+                    auto tiled_matrix = gen_tiled_matrix(size, n_tiles, OWNER_PLACED);
                     auto cholesky_cpu = cpu::cholesky_stf(tiled_matrix);
 
                     header += ";stf";
@@ -154,7 +163,7 @@ int main(int argc, char *argv[])
                 ///////////////////////////////////////////////////////////////////////////
                 // StarPU sequential task flow with a barrier after each phase
                 {
-                    auto tiled_matrix = gen_tiled_matrix(size, n_tiles);
+                    auto tiled_matrix = gen_tiled_matrix(size, n_tiles, OWNER_PLACED);
                     auto cholesky_cpu = cpu::cholesky_stf(tiled_matrix, true);
 
                     header += ";stf_sync";

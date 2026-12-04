@@ -8,10 +8,12 @@
 #SBATCH --time=144:00:00
 #SBATCH --exclusive
 #
-# Usage: run.sh
+# Usage: run.sh [placement]
+#   placement: owner | none   (default: owner; tasks and tiles on the tile owner, or no placement)
 #
 # Submit examples:
 #   sbatch run.sh
+#   sbatch run.sh none
 
 # Load modules
 module load gcc/14.2.0
@@ -26,12 +28,15 @@ export STARPU_SILENT=1
 # main.cpp reserves a core for the submitting main thread by default when >= 8 threads are used
 # (set STARPU_MAIN_THREAD_BIND=0 to disable).
 
+PLACEMENT="${1:-owner}"
+
 # Resolve directory where the script is located
 SCRIPT_DIR="$(pwd)"
 
 # Run executable
 srun --cpu-bind=cores "$SCRIPT_DIR/build/cholesky_starpu" \
   --threads 128 \
+  --placement "$PLACEMENT" \
   --loop 20 \
   --size_start 65536 \
   --size_stop 65536 \

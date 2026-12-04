@@ -33,8 +33,7 @@ constexpr int mask_word_bits = 32;  // bits per word of starpu_task::workerids
 
 // Restricting tasks to workers makes the lws scheduler's pops scale with the queue length: beyond this many tiles
 // (~n^3/6 tasks) it was measured to be >5x slower (512 tiles), so only data is placed there, not tasks.
-constexpr std::size_t max_restricted_tiles = 256;
-bool restrict_tasks = true;
+bool owner_placed_tasks = true;
 
 // NUMA node of a CPU (from sysfs); 0 when unknown.
 int node_of_cpu(int cpu)
@@ -87,11 +86,11 @@ int owner_worker(std::size_t row, std::size_t col)
     return d.workers[(col + row / domains.size()) % d.workers.size()];
 }
 
-void set_problem(std::size_t n_tiles) { restrict_tasks = n_tiles <= max_restricted_tiles; }
+void set_placement(bool owner_placed) { owner_placed_tasks = owner_placed; }
 
 void place_task(starpu_task *task, std::size_t row)
 {
-    if (!restrict_tasks)
+    if (!owner_placed_tasks)
     {
         return;
     }
