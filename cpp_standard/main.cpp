@@ -1,3 +1,9 @@
+// Copyright (c) 2026 Alexander Strack
+//
+// SPDX-License-Identifier: BSL-1.0
+// Distributed under the Boost Software License, Version 1.0. (See accompanying
+// file LICENSE_1_0.txt or copy at http://www.boost.org/LICENSE_1_0.txt)
+
 #include "functions.hpp"
 #include "task_backend.hpp"
 #include "tile_generation.hpp"
@@ -18,7 +24,7 @@
 namespace
 {
 
-// Minimal command-line parser replacing hpx::program_options. Accepts both
+// Minimal command-line parser. Accepts both
 // "--key value" and "--key=value" spellings for the options below.
 struct Options
 {
@@ -27,6 +33,7 @@ struct Options
     std::size_t size_stop = 128;
     std::size_t tiles_start = 16;
     std::size_t tiles_stop = 32;
+    std::string placement = "owner";
 };
 
 [[noreturn]] void usage_and_exit(const char *prog, int code)
@@ -36,7 +43,8 @@ struct Options
               << "  --size_start=N    Start problem size (default 32)\n"
               << "  --size_stop=N     Stop problem size (default 128)\n"
               << "  --tiles_start=N   Start tiles per dimension (default 16)\n"
-              << "  --tiles_stop=N    Stop tiles per dimension (default 32)\n";
+              << "  --tiles_stop=N    Stop tiles per dimension (default 32)\n"
+              << "  --placement=P     owner (default) or none: tasks and tiles on the tile owner, or no placement\n";
     std::exit(code);
 }
 
@@ -107,6 +115,15 @@ Options parse_args(int argc, char *argv[])
         {
             opt.tiles_stop = parse_size(key, val, argv[0]);
         }
+        else if (key == "placement")
+        {
+            if (val != "owner" && val != "none")
+            {
+                std::cerr << "Unknown --placement '" << val << "' (expected owner or none)\n";
+                usage_and_exit(argv[0], 1);
+            }
+            opt.placement = val;
+        }
         else
         {
             std::cerr << "Unknown option: --" << key << "\n";
@@ -123,8 +140,7 @@ int main(int argc, char *argv[])
 #ifdef __GLIBC__
     // glibc serves every allocation of at least 128 KiB with a mapping of its own. A fine tiling has tens of thousands
     // of such tiles, and the future-based modes hold a second copy of each, which exceeds vm.max_map_count (65530) at
-    // 256 tiles. Keep tile data on the heap instead (32 MiB is the largest threshold glibc accepts), like the jemalloc
-    // build of the HPX variant does.
+    // 256 tiles. Keep tile data on the heap instead (32 MiB is the largest threshold glibc accepts).
     constexpr int max_mmap_threshold = 32 * 1024 * 1024;
     if (mallopt(M_MMAP_THRESHOLD, max_mmap_threshold) == 0)
     {
@@ -146,6 +162,9 @@ int main(int argc, char *argv[])
     const std::size_t STOP_TILES = opt.tiles_stop;
     const std::size_t STEP_TILES = 2;
 
+    const bool OWNER_PLACED = opt.placement == "owner";
+    std_backend::set_tile_placement(OWNER_PLACED);
+
     // print and write results
     bool HEADER_FLAG = true;
     std::string runtime_file_path = "runtimes_std_cholesky_";
@@ -156,6 +175,10 @@ int main(int argc, char *argv[])
     if (START_SIZE != STOP_SIZE)
     {
         runtime_file_path += std::string("size_");
+    }
+    if (!OWNER_PLACED)
+    {
+        runtime_file_path += std::string("noplace_");
     }
     runtime_file_path += std::to_string(LOOP) + std::string(".txt");
     std::ofstream runtime_file;
@@ -168,9 +191,10 @@ int main(int argc, char *argv[])
             for (std::size_t l = 0; l < LOOP; l++)
             {
                 // header for output file
-                std::string header = "problem_size;tile_size;n_tiles";
+                std::string header = "threads;problem_size;tile_size;n_tiles";
                 // runtime config and values
-                std::string values = std::to_string(size);
+                std::string values = std::to_string(std_backend::thread_count());
+                values += std::string(";") + std::to_string(size);
                 values += std::string(";") + std::to_string(size / n_tiles);
                 values += std::string(";") + std::to_string(n_tiles);
 #ifdef ENABLE_VALIDATION
@@ -214,7 +238,7 @@ int main(int argc, char *argv[])
                 }
                 ///////////////////////////////////////////////////////////////////////////
                 // loop
-                std::vector<std::string> loop_modes = { "loop_one", "loop_two" };
+                std::vector<std::string> loop_modes = { "loop_one", "loop_two", "loop_flat" };
                 for (const auto &mode : loop_modes)
                 {
                     auto tiled_matrix = gen_tiled_matrix(size, n_tiles);
@@ -232,7 +256,7 @@ int main(int argc, char *argv[])
                 // void-futures: tile data comes from gen_tiled_matrix (same as the
                 // loop variants); only the dependency-future matrix is variant-specific.
                 {
-                    auto tiles = gen_tiled_matrix(size, n_tiles, true);
+                    auto tiles = gen_tiled_matrix(size, n_tiles, OWNER_PLACED);
                     auto dep_tiles = gen_void_tiled_matrix(n_tiles);
                     auto cholesky_cpu = cpu::cholesky_void(tiles, dep_tiles);
 

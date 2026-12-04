@@ -2,7 +2,7 @@
 # Usage: compile.sh
 #
 # Builds the pure-standard-library Cholesky benchmark (continuation-based tasking
-# and fork-join loops on a work-stealing thread pool). No HPX runtime is involved.
+# and fork-join loops on a work-stealing thread pool).
 #
 # CMake project options can be overridden via environment variables
 # (defaults match the project's CMakeLists.txt defaults):

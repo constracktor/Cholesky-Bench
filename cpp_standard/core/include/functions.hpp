@@ -1,3 +1,9 @@
+// Copyright (c) 2026 Alexander Strack
+//
+// SPDX-License-Identifier: BSL-1.0
+// Distributed under the Boost Software License, Version 1.0. (See accompanying
+// file LICENSE_1_0.txt or copy at http://www.boost.org/LICENSE_1_0.txt)
+
 #ifndef CPU_FUNCTIONS_H
 #define CPU_FUNCTIONS_H
 
@@ -25,7 +31,7 @@ double cholesky_future(Tiled_future_matrix &tiled_matrix, const std::string &var
 /**
  * @brief Run the fork-join Cholesky variants and return wall-clock time in seconds.
  * @param tiled_matrix     flat lower-triangular tile data (mutated in-place)
- * @param variant          fork-join (loop_one) and fork-join collapsed (loop_two)
+ * @param variant          fork-join (loop_one), nested fork-join (loop_two) or flat fork-join (loop_flat)
  * @return elapsed time in seconds
  */
 double cholesky_loop(Tiled_vector_matrix &tiled_matrix, const std::string &variant);

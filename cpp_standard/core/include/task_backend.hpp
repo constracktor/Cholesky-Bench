@@ -1,26 +1,27 @@
-// SPDX-License-Identifier: MIT
-// Copyright (c) 2024 The Cholesky-Bench Contributors
+// Copyright (c) 2026 Alexander Strack
+//
+// SPDX-License-Identifier: BSL-1.0
+// Distributed under the Boost Software License, Version 1.0. (See accompanying
+// file LICENSE_1_0.txt or copy at http://www.boost.org/LICENSE_1_0.txt)
 
 #ifndef TASK_BACKEND_H
 #define TASK_BACKEND_H
 
 #pragma once
 
-// Parallelism backend built purely on the C++ standard library, designed for an
-// apples-to-apples comparison with the HPX implementation. It mirrors the small
-// slice of the HPX API that the Cholesky sources rely on:
+// Parallelism backend built purely on the C++ standard library:
 //
-//   hpx::shared_future            -> std_backend::future
-//   hpx::make_ready_future        -> std_backend::make_ready_future
-//   hpx::dataflow                 -> std_backend::dataflow_on_tile
-//   hpx::wait_all                 -> std_backend::wait_all
-//   hpx::experimental::for_loop   -> std_backend::parallel_for
+//   std_backend::future             shared future
+//   std_backend::make_ready_future  future that is ready from the start
+//   std_backend::dataflow_on_tile   run a function once all its future arguments are ready
+//   std_backend::wait_all           block until all given futures are ready
+//   std_backend::parallel_for       fork-join index loop
 //
 // Tasking runs on a fixed pool of worker threads (one per core). dataflow() is continuation based: a task counts its
 // unsatisfied inputs and is pushed to a ready queue by whichever thread finishes the last one, so no worker ever
-// blocks on a future and no thread is created per task. Every worker owns two deques (normal and high priority); it
+// blocks on a future and no thread is created per task. Every worker owns a deque; it
 // pops its own newest task and steals the oldest task of another worker when it runs dry, workers of its own NUMA
-// domain first. Tasks are queued on the owner of the tile they write (pool::owner).
+// domain first. Tasks are queued on the owner of the tile they write (pool::owner) unless placement is disabled.
 //
 // parallel_for (fork-join with dynamic chunk claiming; the caller takes part in the loop) runs on the same pool.
 
@@ -71,7 +72,6 @@ struct alignas(16) task_base
     virtual void run() = 0;
 
     std::atomic<int> deps{ 1 };
-    bool high_priority = false;
     int hint = -1;  ///< worker whose deque receives the task once it is ready (-1: the submitting worker)
     task_base *next[max_deps] = {};
 };
@@ -132,8 +132,9 @@ class pool
 
     std::size_t size() const noexcept { return workers_.size(); }
 
-    /// Make @p t runnable. A worker enqueues on its own deque (its newest task runs next, which keeps the data of the
-    /// tile it just produced warm); any other thread distributes round-robin.
+    /// Make @p t runnable. It is queued on worker @p t->hint if set; otherwise a worker enqueues on its own deque (its
+    /// newest task runs next, which keeps the data of the tile it just produced warm) and any other thread distributes
+    /// round-robin.
     void submit(task_base *t)
     {
         std::size_t target = t->hint >= 0 ? static_cast<std::size_t>(t->hint) : self_id();
@@ -144,20 +145,27 @@ class pool
         worker &w = *workers_[target];
         {
             std::lock_guard<spinlock> g(w.lock);
-            const int q = t->high_priority ? 1 : 0;
-            w.queue[q].push_back(t);
-            w.count[q].store(w.queue[q].size(), std::memory_order_relaxed);
+            w.queue.push_back(t);
+            w.count.store(w.queue.size(), std::memory_order_relaxed);
         }
         // Order the push before the searching_ load in wake_one (pairs with the fence in the sleep path of loop()).
         std::atomic_thread_fence(std::memory_order_seq_cst);
         wake_one();
     }
 
+    /// Enable (default) or disable placing tasks by tile owner (see owner()). Call before submitting tasks.
+    void set_placement(bool owner_placed) { placed_ = owner_placed; }
+
     /// Worker that owns tile (row, col): rows are distributed cyclically over the NUMA domains of the workers and
     /// the columns over the workers of a domain. Tiles are generated on their owner (first touch puts the pages in
-    /// the owner's domain) and every task is queued on the owner of the tile it writes.
+    /// the owner's domain) and every task is queued on the owner of the tile it writes. -1 (no owner) when placement
+    /// is disabled.
     int owner(std::size_t row, std::size_t col) const
     {
+        if (!placed_)
+        {
+            return -1;
+        }
         const std::size_t d = row % domains_.size();
         const std::vector<unsigned> &members = domains_[d];
         return static_cast<int>(members[(col + row / domains_.size()) % members.size()]);
@@ -186,8 +194,8 @@ class pool
     struct alignas(cache_line) worker
     {
         spinlock lock;
-        std::atomic<std::size_t> count[2] = {};  // [0] normal, [1] high priority
-        std::deque<task_base *> queue[2];
+        std::atomic<std::size_t> count{ 0 };
+        std::deque<task_base *> queue;
     };
 
     static std::size_t &self_id() noexcept
@@ -283,40 +291,40 @@ class pool
 #endif
     }
 
-    // Pop the newest task from queue level @p q of worker @p id.
-    task_base *pop_local(std::size_t id, int q)
+    // Pop the newest task of worker @p id.
+    task_base *pop_local(std::size_t id)
     {
         worker &w = *workers_[id];
-        if (w.count[q].load(std::memory_order_relaxed) == 0)
+        if (w.count.load(std::memory_order_relaxed) == 0)
         {
             return nullptr;
         }
         std::lock_guard<spinlock> g(w.lock);
-        auto &dq = w.queue[q];
+        auto &dq = w.queue;
         if (dq.empty())
         {
             return nullptr;
         }
         task_base *t = dq.back();
         dq.pop_back();
-        w.count[q].store(dq.size(), std::memory_order_relaxed);
+        w.count.store(dq.size(), std::memory_order_relaxed);
         return t;
     }
 
-    // Take the oldest task from queue level @p q of worker @p v (gives up when its lock is busy).
-    task_base *steal_from(std::size_t v, int q)
+    // Take the oldest task of worker @p v (gives up when its lock is busy).
+    task_base *steal_from(std::size_t v)
     {
         worker &w = *workers_[v];
-        if (w.count[q].load(std::memory_order_relaxed) == 0)
+        if (w.count.load(std::memory_order_relaxed) == 0)
         {
             return nullptr;
         }
         std::unique_lock<spinlock> g(w.lock, std::try_to_lock);
-        if (g.owns_lock() && !w.queue[q].empty())
+        if (g.owns_lock() && !w.queue.empty())
         {
-            task_base *t = w.queue[q].front();
-            w.queue[q].pop_front();
-            w.count[q].store(w.queue[q].size(), std::memory_order_relaxed);
+            task_base *t = w.queue.front();
+            w.queue.pop_front();
+            w.count.store(w.queue.size(), std::memory_order_relaxed);
             return t;
         }
         return nullptr;
@@ -324,7 +332,7 @@ class pool
 
     // Steal the oldest task of another worker: workers of the own NUMA domain first (their tasks work on tiles that
     // live in this domain), then everybody.
-    task_base *steal(std::size_t id, std::size_t start, int q)
+    task_base *steal(std::size_t id, std::size_t start)
     {
         const std::vector<unsigned> &mine = domains_[domain_of_[id]];
         if (domains_.size() > 1)
@@ -334,7 +342,7 @@ class pool
                 const std::size_t v = mine[(start + k) % mine.size()];
                 if (v != id)
                 {
-                    if (task_base *t = steal_from(v, q))
+                    if (task_base *t = steal_from(v))
                     {
                         return t;
                     }
@@ -353,7 +361,7 @@ class pool
             {
                 continue;
             }
-            if (task_base *t = steal_from(v, q))
+            if (task_base *t = steal_from(v))
             {
                 return t;
             }
@@ -366,18 +374,10 @@ class pool
         // 64-bit LCG (Knuth MMIX constants); the high bits pick the victim to start stealing from.
         rng = rng * 6'364'136'223'846'793'005ull + 1'442'695'040'888'963'407ull;
         const std::size_t start = (rng >> 33) % workers_.size();
-        task_base *t = pop_local(id, 1);
+        task_base *t = pop_local(id);
         if (t == nullptr)
         {
-            t = steal(id, start, 1);
-        }
-        if (t == nullptr)
-        {
-            t = pop_local(id, 0);
-        }
-        if (t == nullptr)
-        {
-            t = steal(id, start, 0);
+            t = steal(id, start);
         }
         return t;
     }
@@ -429,6 +429,7 @@ class pool
         }
     }
 
+    bool placed_ = true;
     std::vector<std::unique_ptr<worker>> workers_;
     std::vector<int> cpus_;
     std::vector<std::vector<unsigned>> domains_;  // workers per NUMA domain
@@ -591,8 +592,8 @@ struct dataflow_task final : task_base
     void run() override
     {
         {
-            // Move the inputs out of the task so that they are released as soon as the callable returns (as
-            // hpx::dataflow does) instead of pinning every earlier tile version.
+            // Move the inputs out of the task so that they are released as soon as the callable returns instead of
+            // pinning every earlier tile version.
             Tuple inputs = std::move(args);
             if constexpr (std::is_void_v<Result>)
             {
@@ -616,15 +617,14 @@ struct dataflow_task final : task_base
 }  // namespace detail
 
 /**
- * @brief std::library analogue of hpx::dataflow, placed by tile.
+ * @brief Run a function once every future among its arguments is ready.
  *
  * Schedules @p f(args...) once every future among @p args is ready; the task is then queued on the owner of tile
- * (row, col), and @p high marks critical-path tasks (ready ones run before ordinary ones). The futures are forwarded
- * to the callable like any other argument (they are ready when it runs, so get() does not block). Never blocks the
- * caller.
+ * (row, col) when placement is enabled. The futures are forwarded to the callable like any other argument (they are
+ * ready when it runs, so get() does not block). Never blocks the caller.
  */
 template <typename F, typename... Args>
-auto dataflow_on_tile(std::size_t row, std::size_t col, bool high, F &&f, Args &&...args)
+auto dataflow_on_tile(std::size_t row, std::size_t col, F &&f, Args &&...args)
 {
     using Result = std::invoke_result_t<std::decay_t<F> &, std::decay_t<Args> &&...>;
     using stored = std::conditional_t<std::is_void_v<Result>, std::monostate, Result>;
@@ -634,7 +634,6 @@ auto dataflow_on_tile(std::size_t row, std::size_t col, bool high, F &&f, Args &
     auto st = std::make_shared<detail::state<stored>>();
     auto *t = new detail::dataflow_task<std::decay_t<F>, Tuple, Result>(
         std::decay_t<F>(std::forward<F>(f)), Tuple(std::forward<Args>(args)...), st);
-    t->high_priority = high;
     t->hint = detail::pool::instance().owner(row, col);
     unsigned slot = 0;
     std::apply(
@@ -663,7 +662,7 @@ auto dataflow_on_tile(std::size_t row, std::size_t col, bool high, F &&f, Args &
 }
 
 /**
- * @brief Block until every valid future in @p futures is ready (hpx::wait_all).
+ * @brief Block until every valid future in @p futures is ready.
  */
 template <typename Container>
 void wait_all(Container &futures)
@@ -737,7 +736,7 @@ struct loop_helper final : task_base
 /**
  * @brief Parallel index loop over [begin, end): fork-join on the worker pool.
  *
- * Replaces hpx::experimental::for_loop(hpx::execution::par, ...). Chunks of @p chunk consecutive indices are claimed
+ * Chunks of @p chunk consecutive indices are claimed
  * dynamically; the calling thread works on the loop too and returns once every iteration is done (implicit barrier).
  * Loops may be nested.
  */
@@ -782,6 +781,12 @@ void parallel_for(std::size_t begin, std::size_t end, F &&f, std::size_t chunk =
         st->remaining.wait(r, std::memory_order_acquire);
     }
 }
+
+/// Number of worker threads of the pool.
+inline std::size_t thread_count() { return detail::pool::instance().size(); }
+
+/// Place tasks and tiles on the worker that owns the tile (default), or leave placement to the scheduler.
+inline void set_tile_placement(bool owner_placed) { detail::pool::instance().set_placement(owner_placed); }
 
 }  // namespace std_backend
 

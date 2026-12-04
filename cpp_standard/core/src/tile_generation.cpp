@@ -1,3 +1,9 @@
+// Copyright (c) 2026 Alexander Strack
+//
+// SPDX-License-Identifier: BSL-1.0
+// Distributed under the Boost Software License, Version 1.0. (See accompanying
+// file LICENSE_1_0.txt or copy at http://www.boost.org/LICENSE_1_0.txt)
+
 #include "tile_generation.hpp"
 
 #include "task_backend.hpp"
@@ -70,6 +76,7 @@ Tiled_vector_matrix gen_tiled_matrix(std::size_t problem_size, std::size_t n_til
 #ifdef DISABLE_COMPUTATION
     // No-op path: leave all inner vectors empty.
     (void) problem_size;
+    (void) owner_placed;
 #else
     std::size_t tile_size = problem_size / n_tiles;
     if (owner_placed)
@@ -81,7 +88,7 @@ Tiled_vector_matrix gen_tiled_matrix(std::size_t problem_size, std::size_t n_til
             for (std::size_t j = 0; j <= i; ++j)
             {
                 done.push_back(std_backend::dataflow_on_tile(
-                    i, j, false, [&, i, j] { tiled_matrix[i * n_tiles + j] = gen_tile(i, j, tile_size, n_tiles); }));
+                    i, j, [&, i, j] { tiled_matrix[i * n_tiles + j] = gen_tile(i, j, tile_size, n_tiles); }));
             }
         }
         std_backend::wait_all(done);
@@ -127,8 +134,7 @@ Tiled_future_matrix gen_futurized_tiled_matrix(std::size_t problem_size, std::si
     {
         for (std::size_t j = 0; j <= i; j++)
         {
-            tiled_matrix[i * n_tiles + j] =
-                std_backend::dataflow_on_tile(i, j, false, &gen_tile, i, j, tile_size, n_tiles);
+            tiled_matrix[i * n_tiles + j] = std_backend::dataflow_on_tile(i, j, &gen_tile, i, j, tile_size, n_tiles);
         }
     }
     // Synchronize

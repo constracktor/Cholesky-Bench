@@ -1,3 +1,9 @@
+// Copyright (c) 2026 Alexander Strack
+//
+// SPDX-License-Identifier: BSL-1.0
+// Distributed under the Boost Software License, Version 1.0. (See accompanying
+// file LICENSE_1_0.txt or copy at http://www.boost.org/LICENSE_1_0.txt)
+
 #ifndef CPU_CHOLESKY_FACTOR_H
 #define CPU_CHOLESKY_FACTOR_H
 
@@ -14,7 +20,7 @@ using Tiled_void_matrix = std::vector<std_backend::future<void>>;
 
 namespace cpu
 {
-enum class Variant { async_future, sync_future, loop_one, loop_two, async_void };
+enum class Variant { async_future, sync_future, loop_one, loop_two, loop_flat, async_void };
 
 inline Variant to_variant(const std::string &s)
 {
@@ -34,6 +40,10 @@ inline Variant to_variant(const std::string &s)
     {
         return Variant::loop_two;
     }
+    if (s == "loop_flat")
+    {
+        return Variant::loop_flat;
+    }
     if (s == "async_void")
     {
         return Variant::async_void;
@@ -51,7 +61,7 @@ void right_looking_cholesky_tiled(Variant variant, Tiled_future_matrix &ft_tiles
 
 /**
  * @brief Right-looking tiled Cholesky using fork-join (std_backend::parallel_for).
- * @param variant   choose between loop_one and loop_two
+ * @param variant   choose between loop_one, loop_two and loop_flat
  * @param tiles     flat lower-triangular tile data (mutated in-place)
  */
 void right_looking_cholesky_tiled_loop(Variant variant, Tiled_vector_matrix &tiles);
