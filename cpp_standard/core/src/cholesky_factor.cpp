@@ -502,8 +502,7 @@ void right_looking_cholesky_tiled_naive(Variant variant, Tiled_vector_matrix &ti
                     {
                         // GEMM: C = C - A * B^T
                         phase.push_back(std::async(std::launch::async,
-                                                   [&, m, n]
-                                                   {
+                                                   [&, m, n] {
                                                        gemm(tiles[m * n_tiles + k],
                                                             tiles[n * n_tiles + k],
                                                             tiles[m * n_tiles + n],
