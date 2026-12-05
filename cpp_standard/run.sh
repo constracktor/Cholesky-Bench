@@ -20,10 +20,10 @@ module load gcc/14.2.0
 
 PLACEMENT="${1:-owner}"
 
-# Resolve directory where the script is located
+# Submit from the cpp_standard directory
 SCRIPT_DIR="$(pwd)"
 
-# The worker pool has one thread per core (128 here); CHOLESKY_THREADS=N overrides it.
+# The worker pool has one thread per CPU in the affinity mask (128 here); CHOLESKY_THREADS=N overrides it.
 
 # Run executable
 srun --cpu-bind=cores "$SCRIPT_DIR/build/cholesky_std" \

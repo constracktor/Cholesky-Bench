@@ -1,8 +1,8 @@
 # Standard C++
 
-A pure standard-library port of the HPX implementation, built for an apples-to-apples comparison: tasking runs on a custom work-stealing thread pool and fork-join loops run on the same pool. There is no runtime dependency beyond a C++20 toolchain. The pool-based modes line up one-to-one with the HPX variants.
+A pure standard-library implementation: tasking runs on a custom work-stealing thread pool and fork-join loops run on the same pool. There is no runtime dependency beyond a C++20 toolchain.
 
-The pool has a **fixed number of worker threads**, mirroring HPX's `--hpx:threads=N` model: one thread per CPU in the process's affinity mask (e.g. as set by `srun`/`taskset`), overridable with the environment variable `CHOLESKY_THREADS=N`. Workers are pinned to CPUs and the whole task graph is multiplexed onto them; no thread is created per task. `std_backend::dataflow_on_tile` is continuation based: a task counts its unsatisfied inputs and is queued by whichever thread satisfies the last one, so workers never block on futures. Each worker owns a deque. By default tasks and tiles are placed on the worker that owns the tile they write (see `--placement`; rows are spread over NUMA domains, columns over the workers of a domain). A worker pops its own newest task and, when idle, steals the oldest task of another worker, trying workers of its own NUMA domain first; idle workers spin briefly and then sleep. The fork-join modes use the same pool with dynamic chunk claiming, so tasking and fork-join share one thread budget.
+The pool has a **fixed number of worker threads**, one thread per CPU in the process's affinity mask (e.g. as set by `srun`/`taskset`), overridable with the environment variable `CHOLESKY_THREADS=N`. Workers are pinned to CPUs and the whole task graph is multiplexed onto them; no thread is created per task. `std_backend::dataflow_on_tile` is continuation based: a task counts its unsatisfied inputs and is queued by whichever thread satisfies the last one, so workers never block on futures. Each worker owns a deque. By default tasks and tiles are placed on the worker that owns the tile they write (see `--placement`; rows are spread over NUMA domains, columns over the workers of a domain). A worker pops its own newest task and, when idle, steals the oldest task of another worker, trying workers of its own NUMA domain first; idle workers spin briefly and then sleep. The fork-join modes use the same pool with dynamic chunk claiming, so tasking and fork-join share one thread budget.
 
 ## Variants
 
@@ -17,9 +17,9 @@ The pool has a **fixed number of worker threads**, mirroring HPX's `--hpx:thread
 | `async_future_naive` | Plain `std::async` tasking, no custom runtime: one OS thread per task, waiting on the `std::shared_future` of the tasks it depends on |
 | `sync_future_naive` | Plain `std::async` tasking with a barrier after each POTRF, TRSM and SYRK/GEMM phase |
 
-> The two `*_naive` modes are the plain-standard-library reference: they show what `std::async` alone gives without the thread pool above. With libstdc++ every task is an OS thread, so they only run up to 128 tiles by default (`nan` above, or when the system refuses to create more threads) and fall behind the pool-based modes as the task count grows: at 128 tiles, problem size 32768 and 128 threads, `async_future_naive` takes about 2x and `sync_future_naive` about 4x as long as `async_future` and `sync_future`.
+> The two `*_naive` modes are the plain-standard-library reference: they show what `std::async` alone gives without the thread pool above. With libstdc++ every task is an OS thread, so they only run up to 128 tiles (`nan` above, or when the system refuses to create more threads) and fall behind the pool-based modes as the task count grows: at 128 tiles, problem size 32768 and 128 threads, `async_future_naive` takes about 2x and `sync_future_naive` about 4x as long as `async_future` and `sync_future`.
 
-> Note on scheduling: like HPX, the std pool never blocks a worker on an unready dependency (continuations are used instead), and it steals work between workers. Thread *count* and memory footprint are therefore directly comparable to HPX; remaining differences come from the runtimes themselves (e.g. HPX's lightweight thread suspension and its scheduler policies).
+> Note on scheduling: the std pool never blocks a worker on an unready dependency (continuations are used instead), and it steals work between workers, trying workers of its own NUMA domain first.
 
 ## Dependencies
 
@@ -28,7 +28,7 @@ No dependencies beyond the [common ones](../README.md#dependencies).
 ## Build
 
 ```bash
-./compile.sh   # always gcc
+./compile.sh
 ```
 
 ## Run

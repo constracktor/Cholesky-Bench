@@ -45,7 +45,8 @@ struct Options
               << "  --size_stop=N     Stop problem size (default 128)\n"
               << "  --tiles_start=N   Start tiles per dimension (default 16)\n"
               << "  --tiles_stop=N    Stop tiles per dimension (default 32)\n"
-              << "  --placement=P     owner (default) or none: tasks and tiles on the tile owner, or no placement\n";
+              << "  --placement=P     owner (default) or none: tasks and tiles on the tile owner, or no placement\n"
+              << "Environment: CHOLESKY_THREADS=N sets the worker count (default: CPUs in the affinity mask)\n";
     std::exit(code);
 }
 
@@ -53,7 +54,12 @@ std::size_t parse_size(const std::string &key, const std::string &val, const cha
 {
     try
     {
-        return static_cast<std::size_t>(std::stoull(val));
+        auto value = static_cast<std::size_t>(std::stoull(val));
+        if (value == 0)
+        {
+            throw std::invalid_argument("zero");
+        }
+        return value;
     }
     catch (const std::exception &)
     {
@@ -140,8 +146,8 @@ int main(int argc, char *argv[])
 {
 #ifdef __GLIBC__
     // glibc serves every allocation of at least 128 KiB with a mapping of its own. A fine tiling has tens of thousands
-    // of such tiles, and the future-based modes hold a second copy of each, which exceeds vm.max_map_count (65530) at
-    // 256 tiles. Keep tile data on the heap instead (32 MiB is the largest threshold glibc accepts).
+    // of such tiles (e.g. 512x512 tiles of 128x128 doubles), which exceeds vm.max_map_count (65530). Keep tile data on
+    // the heap instead (32 MiB is the largest threshold glibc accepts).
     constexpr int max_mmap_threshold = 32 * 1024 * 1024;
     if (mallopt(M_MMAP_THRESHOLD, max_mmap_threshold) == 0)
     {
@@ -194,6 +200,10 @@ int main(int argc, char *argv[])
         {
             for (std::size_t l = 0; l < LOOP; l++)
             {
+                if (size < n_tiles)
+                {
+                    continue;
+                }
                 // header for output file
                 std::string header = "threads;problem_size;tile_size;n_tiles";
                 // runtime config and values

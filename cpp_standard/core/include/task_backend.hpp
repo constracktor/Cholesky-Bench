@@ -17,11 +17,11 @@
 //   std_backend::wait_all           block until all given futures are ready
 //   std_backend::parallel_for       fork-join index loop
 //
-// Tasking runs on a fixed pool of worker threads (one per core). dataflow() is continuation based: a task counts its
-// unsatisfied inputs and is pushed to a ready queue by whichever thread finishes the last one, so no worker ever
-// blocks on a future and no thread is created per task. Every worker owns a deque; it
-// pops its own newest task and steals the oldest task of another worker when it runs dry, workers of its own NUMA
-// domain first. Tasks are queued on the owner of the tile they write (pool::owner) unless placement is disabled.
+// Tasking runs on a fixed pool of worker threads (one per CPU in the affinity mask). dataflow() is continuation based:
+// a task counts its unsatisfied inputs and is pushed to a ready queue by whichever thread finishes the last one, so no
+// worker ever blocks on a future and no thread is created per task. Every worker owns a deque; it pops its own newest
+// task and steals the oldest task of another worker when it runs dry, workers of its own NUMA domain first. Tasks are
+// queued on the owner of the tile they write (pool::owner) unless placement is disabled.
 //
 // parallel_for (fork-join with dynamic chunk claiming; the caller takes part in the loop) runs on the same pool.
 
@@ -85,9 +85,7 @@ class spinlock
         {
             while (flag_.load(std::memory_order_relaxed))
             {
-#if defined(__x86_64__)
-                __builtin_ia32_pause();
-#endif
+                std::this_thread::yield();
             }
         }
     }
