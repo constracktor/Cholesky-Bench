@@ -19,8 +19,8 @@ add_library(Cholesky::core ALIAS cholesky_core)
 file(GLOB_RECURSE header_files CONFIGURE_DEPENDS include/*.hpp)
 target_sources(cholesky_core PRIVATE ${header_files})
 
-# Worker-pool backend (core/include/task_backend.hpp).
-target_link_libraries(cholesky_core PUBLIC Threads::Threads)
+# std::async needs Threads; std::execution::par needs TBB (libstdc++).
+target_link_libraries(cholesky_core PUBLIC Threads::Threads TBB::tbb)
 
 # Include directories
 target_include_directories(

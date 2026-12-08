@@ -32,21 +32,23 @@ jobs:
           spack compiler find
           spack external find
           spack install --no-check-signature openblas@0.3.28 threads=none
+          spack install --no-check-signature tbb
 
       - name: Push to binary cache
         run: |
           spack buildcache push --base-image ubuntu:24.04 --unsigned --update-index \
-            ci-buildcache openblas
+            ci-buildcache openblas tbb
 
       - name: Configure, build and validate
         working-directory: cpp_standard
         run: |
           eval $(spack load --sh openblas@0.3.28 threads=none)
+          eval $(spack load --sh tbb)
           cmake -B build \
             -DCMAKE_BUILD_TYPE=Release \
             -DENABLE_VALIDATION=ON
           cmake --build build -j$(nproc)
-          CHOLESKY_THREADS=2 ./build/cholesky_std \
+          ./build/cholesky_std \
             --size_start 64 --size_stop 64 \
             --tiles_start 2 --tiles_stop 4 --loop 1 \
             2>stderr.txt | tee stdout.txt

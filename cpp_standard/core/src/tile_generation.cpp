@@ -6,8 +6,10 @@
 
 #include "tile_generation.hpp"
 
-#include "task_backend.hpp"
 #ifndef DISABLE_COMPUTATION
+#include <algorithm>
+#include <execution>
+#include <numeric>
 #include <random>
 #endif
 
@@ -66,7 +68,7 @@ std::vector<double> gen_tile(std::size_t row, std::size_t col, std::size_t N, st
 #endif
 }
 
-Tiled_vector_matrix gen_tiled_matrix(std::size_t problem_size, std::size_t n_tiles, bool owner_placed)
+Tiled_vector_matrix gen_tiled_matrix(std::size_t problem_size, std::size_t n_tiles)
 {
     // Tiled data structure
     Tiled_vector_matrix tiled_matrix;
@@ -76,87 +78,22 @@ Tiled_vector_matrix gen_tiled_matrix(std::size_t problem_size, std::size_t n_til
 #ifdef DISABLE_COMPUTATION
     // No-op path: leave all inner vectors empty.
     (void) problem_size;
-    (void) owner_placed;
 #else
     std::size_t tile_size = problem_size / n_tiles;
-    if (owner_placed)
-    {
-        std::vector<std_backend::future<void>> done;
-        done.reserve(n_tiles * (n_tiles + 1) / 2);
-        for (std::size_t i = 0; i < n_tiles; ++i)
-        {
-            for (std::size_t j = 0; j <= i; ++j)
-            {
-                done.push_back(std_backend::dataflow_on_tile(
-                    i, j, [&, i, j] { tiled_matrix[i * n_tiles + j] = gen_tile(i, j, tile_size, n_tiles); }));
-            }
-        }
-        std_backend::wait_all(done);
-    }
-    else
-    {
-        std_backend::parallel_for(
-            std::size_t{ 0 },
-            n_tiles,
-            [&](std::size_t i)
-            {
-                for (std::size_t j = 0; j <= i; ++j)
-                {
-                    tiled_matrix[i * n_tiles + j] = gen_tile(i, j, tile_size, n_tiles);
-                }
-            });
-    }
+    // Tile rows 0, ..., n_tiles - 1, generated in parallel
+    std::vector<std::size_t> rows(n_tiles);
+    std::iota(rows.begin(), rows.end(), std::size_t{ 0 });
+    std::for_each(std::execution::par,
+                  rows.begin(),
+                  rows.end(),
+                  [&](std::size_t i)
+                  {
+                      for (std::size_t j = 0; j <= i; ++j)
+                      {
+                          tiled_matrix[i * n_tiles + j] = gen_tile(i, j, tile_size, n_tiles);
+                      }
+                  });
 #endif
 
     return tiled_matrix;
-}
-
-Tiled_future_matrix gen_futurized_tiled_matrix(std::size_t problem_size, std::size_t n_tiles)
-{
-    // Tiled data structure
-    Tiled_future_matrix tiled_matrix;
-    // Preallocate memory
-    tiled_matrix.resize(n_tiles * n_tiles);  // No reserve because of triangular structure
-
-#ifdef DISABLE_COMPUTATION
-    // No-op path: populate the lower triangle with ready futures of empty vectors.
-    (void) problem_size;
-    for (std::size_t i = 0; i < n_tiles; i++)
-    {
-        for (std::size_t j = 0; j <= i; j++)
-        {
-            tiled_matrix[i * n_tiles + j] = std_backend::make_ready_future(std::vector<double>{});
-        }
-    }
-#else
-    std::size_t tile_size = problem_size / n_tiles;
-    for (std::size_t i = 0; i < n_tiles; i++)
-    {
-        for (std::size_t j = 0; j <= i; j++)
-        {
-            tiled_matrix[i * n_tiles + j] = std_backend::dataflow_on_tile(i, j, &gen_tile, i, j, tile_size, n_tiles);
-        }
-    }
-    // Synchronize
-    std_backend::wait_all(tiled_matrix);
-#endif
-
-    return tiled_matrix;
-}
-
-Tiled_void_matrix gen_void_tiled_matrix(std::size_t n_tiles)
-{
-    // Tiled data structure
-    Tiled_void_matrix dep_tiles;
-    // Preallocate memory
-    dep_tiles.resize(n_tiles * n_tiles);  // No reserve because of triangular structure
-
-    for (std::size_t i = 0; i < n_tiles; i++)
-    {
-        for (std::size_t j = 0; j <= i; j++)
-        {
-            dep_tiles[i * n_tiles + j] = std_backend::make_ready_future();
-        }
-    }
-    return dep_tiles;
 }

@@ -5,7 +5,6 @@
 // file LICENSE_1_0.txt or copy at http://www.boost.org/LICENSE_1_0.txt)
 
 #include "functions.hpp"
-#include "task_backend.hpp"
 #include "tile_generation.hpp"
 #ifdef ENABLE_VALIDATION
 #include "validate.hpp"
@@ -17,6 +16,7 @@
 #include <stdexcept>
 #include <string>
 #include <system_error>
+#include <thread>
 #include <vector>
 
 namespace
@@ -31,7 +31,6 @@ struct Options
     std::size_t size_stop = 128;
     std::size_t tiles_start = 16;
     std::size_t tiles_stop = 32;
-    std::string placement = "owner";
 };
 
 [[noreturn]] void usage_and_exit(const char *prog, int code)
@@ -41,9 +40,7 @@ struct Options
               << "  --size_start=N    Start problem size (default 32)\n"
               << "  --size_stop=N     Stop problem size (default 128)\n"
               << "  --tiles_start=N   Start tiles per dimension (default 16)\n"
-              << "  --tiles_stop=N    Stop tiles per dimension (default 32)\n"
-              << "  --placement=P     owner (default) or none: tasks and tiles on the tile owner, or no placement\n"
-              << "Environment: CHOLESKY_THREADS=N sets the worker count (default: CPUs in the affinity mask)\n";
+              << "  --tiles_stop=N    Stop tiles per dimension (default 32)\n";
     std::exit(code);
 }
 
@@ -120,15 +117,6 @@ Options parse_args(int argc, char *argv[])
         {
             opt.tiles_stop = parse_size(key, val, argv[0]);
         }
-        else if (key == "placement")
-        {
-            if (val != "owner" && val != "none")
-            {
-                std::cerr << "Unknown --placement '" << val << "' (expected owner or none)\n";
-                usage_and_exit(argv[0], 1);
-            }
-            opt.placement = val;
-        }
         else
         {
             std::cerr << "Unknown option: --" << key << "\n";
@@ -157,11 +145,9 @@ int main(int argc, char *argv[])
     const std::size_t STOP_TILES = opt.tiles_stop;
     const std::size_t STEP_TILES = 2;
 
-    // The plain std::async modes need one OS thread per task; above this many tiles they are skipped ("nan")
-    constexpr std::size_t MAX_NAIVE_TILES = 128;
-
-    const bool OWNER_PLACED = opt.placement == "owner";
-    std_backend::set_tile_placement(OWNER_PLACED);
+    // The task modes start one std::async task per tile operation (one OS thread each with libstdc++); above this
+    // many tiles they are skipped ("nan")
+    constexpr std::size_t MAX_TASK_TILES = 128;
 
     // print and write results
     bool HEADER_FLAG = true;
@@ -173,10 +159,6 @@ int main(int argc, char *argv[])
     if (START_SIZE != STOP_SIZE)
     {
         runtime_file_path += std::string("size_");
-    }
-    if (!OWNER_PLACED)
-    {
-        runtime_file_path += std::string("noplace_");
     }
     runtime_file_path += std::to_string(LOOP) + std::string(".txt");
     std::ofstream runtime_file;
@@ -195,7 +177,8 @@ int main(int argc, char *argv[])
                 // header for output file
                 std::string header = "threads;problem_size;tile_size;n_tiles";
                 // runtime config and values
-                std::string values = std::to_string(std_backend::thread_count());
+                // std::thread::hardware_concurrency() counts all hardware threads of the machine, not the affinity mask
+                std::string values = std::to_string(std::thread::hardware_concurrency());
                 values += std::string(";") + std::to_string(size);
                 values += std::string(";") + std::to_string(size / n_tiles);
                 values += std::string(";") + std::to_string(n_tiles);
@@ -215,68 +198,12 @@ int main(int argc, char *argv[])
                 };
 #endif
                 ///////////////////////////////////////////////////////////////////////////
-                // futurized
-                std::vector<std::string> f_modes = { "async_future", "sync_future" };
-                for (const auto &mode : f_modes)
-                {
-                    auto f_tiled_matrix = gen_futurized_tiled_matrix(size, n_tiles);
-                    auto cholesky_cpu = cpu::cholesky_future(f_tiled_matrix, mode);
-
-                    header += ";" + mode;
-                    values += ";" + std::to_string(cholesky_cpu);
-
-#ifdef ENABLE_VALIDATION
-                    Tiled_vector_matrix L(n_tiles * n_tiles);
-                    for (std::size_t i = 0; i < n_tiles; ++i)
-                    {
-                        for (std::size_t j = 0; j <= i; ++j)
-                        {
-                            L[i * n_tiles + j] = f_tiled_matrix[i * n_tiles + j].get();
-                        }
-                    }
-                    double residual = cpu::cholesky_residual(size, n_tiles, L);
-                    report_residual(mode, residual);
-#endif
-                }
-                ///////////////////////////////////////////////////////////////////////////
-                // loop
-                std::vector<std::string> loop_modes = { "loop_one", "loop_two", "loop_flat" };
-                for (const auto &mode : loop_modes)
-                {
-                    auto tiled_matrix = gen_tiled_matrix(size, n_tiles);
-                    auto cholesky_cpu = cpu::cholesky_loop(tiled_matrix, mode);
-
-                    header += ";" + mode;
-                    values += ";" + std::to_string(cholesky_cpu);
-
-#ifdef ENABLE_VALIDATION
-                    double residual = cpu::cholesky_residual(size, n_tiles, tiled_matrix);
-                    report_residual(mode, residual);
-#endif
-                }
-                ///////////////////////////////////////////////////////////////////////////
-                // void-futures: tile data comes from gen_tiled_matrix (same as the
-                // loop variants); only the dependency-future matrix is variant-specific.
-                {
-                    auto tiles = gen_tiled_matrix(size, n_tiles, OWNER_PLACED);
-                    auto dep_tiles = gen_void_tiled_matrix(n_tiles);
-                    auto cholesky_cpu = cpu::cholesky_void(tiles, dep_tiles);
-
-                    header += ";async_void";
-                    values += ";" + std::to_string(cholesky_cpu);
-
-#ifdef ENABLE_VALIDATION
-                    double residual = cpu::cholesky_residual(size, n_tiles, tiles);
-                    report_residual("async_void", residual);
-#endif
-                }
-                ///////////////////////////////////////////////////////////////////////////
-                // plain std::async tasks: one OS thread per task ("nan" when skipped or when threads run out)
-                std::vector<std::string> naive_modes = { "async_future_naive", "sync_future_naive" };
-                for (const auto &mode : naive_modes)
+                // tasks ("nan" when skipped or when the system refuses to create another thread)
+                std::vector<std::string> task_modes = { "async_future", "sync_future" };
+                for (const auto &mode : task_modes)
                 {
                     header += ";" + mode;
-                    if (n_tiles > MAX_NAIVE_TILES)
+                    if (n_tiles > MAX_TASK_TILES)
                     {
                         values += ";nan";
                         continue;
@@ -284,7 +211,7 @@ int main(int argc, char *argv[])
                     try
                     {
                         auto tiled_matrix = gen_tiled_matrix(size, n_tiles);
-                        auto cholesky_cpu = cpu::cholesky_naive(tiled_matrix, mode);
+                        auto cholesky_cpu = cpu::cholesky(tiled_matrix, mode);
 
                         values += ";" + std::to_string(cholesky_cpu);
 
@@ -295,8 +222,24 @@ int main(int argc, char *argv[])
                     }
                     catch (const std::system_error &)
                     {
-                        values += ";nan";  // the system refused to create another thread
+                        values += ";nan";
                     }
+                }
+                ///////////////////////////////////////////////////////////////////////////
+                // loops
+                std::vector<std::string> loop_modes = { "loop_one", "loop_two", "loop_flat" };
+                for (const auto &mode : loop_modes)
+                {
+                    auto tiled_matrix = gen_tiled_matrix(size, n_tiles);
+                    auto cholesky_cpu = cpu::cholesky(tiled_matrix, mode);
+
+                    header += ";" + mode;
+                    values += ";" + std::to_string(cholesky_cpu);
+
+#ifdef ENABLE_VALIDATION
+                    double residual = cpu::cholesky_residual(size, n_tiles, tiled_matrix);
+                    report_residual(mode, residual);
+#endif
                 }
                 ///////////////////////////////////////////////////////////////////////////
                 // print/write header only once

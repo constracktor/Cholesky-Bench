@@ -12,7 +12,7 @@ Each runtime lives in its own directory and is a standalone CMake project. Its `
 |---|---|
 | `openmp/` | OpenMP (fork-join and tasking) |
 | `hpx/` | [HPX](https://github.com/TheHPXProject/hpx) |
-| `cpp_standard/` | Standard C++ (custom thread pool) |
+| `cpp_standard/` | Standard C++ baseline: what the standard library alone provides (`std::async`, parallel algorithms) |
 | `starpu/` | [StarPU](https://starpu.gitlabpages.inria.fr/) |
 | `ttg/` | [TTG](https://github.com/TESSEorg/ttg) (PaRSEC backend) |
 | `reference/` | Non-tiled LAPACKE / PLASMA baseline |

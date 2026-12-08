@@ -1,28 +1,35 @@
 # Standard C++
 
-A pure standard-library implementation: tasking runs on a custom work-stealing thread pool and fork-join loops run on the same pool. There is no runtime dependency beyond a C++20 toolchain.
+A baseline that shows what plain C++20 gives you without any runtime of its own: tasks are `std::async` calls ordered by `std::shared_future`s, loops are `std::for_each(std::execution::par, ...)`. There is no thread pool, scheduler or placement, so it is not an asynchronous many-task runtime. Compare the task modes with the other runtimes only up to 128 tiles per dimension (see [Limits](#limits)); the loop modes run at every tile count.
 
-The pool has a **fixed number of worker threads**, one thread per CPU in the process's affinity mask (e.g. as set by `srun`/`taskset`), overridable with the environment variable `CHOLESKY_THREADS=N`. Workers are pinned to CPUs and the whole task graph is multiplexed onto them; no thread is created per task. `std_backend::dataflow_on_tile` is continuation based: a task counts its unsatisfied inputs and is queued by whichever thread satisfies the last one, so workers never block on futures. Each worker owns a deque. By default tasks and tiles are placed on the worker that owns the tile they write (see `--placement`; rows are spread over NUMA domains, columns over the workers of a domain). A worker pops its own newest task and, when idle, steals the oldest task of another worker, trying workers of its own NUMA domain first; idle workers spin briefly and then sleep. The fork-join modes use the same pool with dynamic chunk claiming, so tasking and fork-join share one thread budget.
+In the task modes the futures only order the tasks (`std::shared_future<void>`); the tiles are updated in place. The task graph is the same as in the other variants.
 
 ## Variants
 
 | Mode | Description |
 |------|-------------|
-| `async_future` | Fully asynchronous tasking (pool + continuation dataflow on `std_backend::future<vector>`) |
-| `sync_future` | Manually synchronized tasking (pool + continuation dataflow on `std_backend::future<vector>`) |
-| `loop_one` | Naive fork-join: `parallel_for` over rows, sequential trailing-update sweep |
-| `loop_two` | Nested fork-join: `parallel_for` over rows, inner `parallel_for` over columns of the trailing-update |
-| `loop_flat` | Flat fork-join: one `parallel_for` over the collapsed triangular (m, n) space of the trailing-update |
-| `async_void` | Fully asynchronous tasking (pool + continuation dataflow on `std_backend::future<void>`) |
-| `async_future_naive` | Plain `std::async` tasking, no custom runtime: one OS thread per task, waiting on the `std::shared_future` of the tasks it depends on |
-| `sync_future_naive` | Plain `std::async` tasking with a barrier after each POTRF, TRSM and SYRK/GEMM phase |
+| `async_future` | Fully asynchronous tasking: one `std::async(std::launch::async, ...)` task per tile operation, each waiting on the `std::shared_future`s of the tasks it depends on |
+| `sync_future` | Synchronous tasking: `std::async` tasks with a barrier after each POTRF, TRSM and SYRK/GEMM phase |
+| `loop_one` | Fork-join: `std::for_each(std::execution::par)` over rows, sequential trailing-update sweep per row |
+| `loop_two` | Nested fork-join: `std::for_each(std::execution::par)` over rows, nested parallel `std::for_each` over the columns of the trailing update |
+| `loop_flat` | Flat fork-join: one `std::for_each(std::execution::par)` over all (m, n) tiles of the trailing update |
 
-> The two `*_naive` modes are the plain-standard-library reference: they show what `std::async` alone gives without the thread pool above. With libstdc++ every task is an OS thread, so they only run up to 128 tiles (`nan` above, or when the system refuses to create more threads) and fall behind the pool-based modes as the task count grows: at 128 tiles, problem size 32768 and 128 threads, `async_future_naive` takes about 2x and `sync_future_naive` about 4x as long as `async_future` and `sync_future`. At most one BLAS call per worker thread runs at a time (further tasks wait for a free slot): OpenBLAS keeps only 2 x its build-time `NUM_THREADS` call buffers and corrupts memory when more threads call it at once.
+The tile matrix is also generated with `std::for_each(std::execution::par)`.
 
+## Limits
+
+- **One OS thread per task.** libstdc++ starts a new thread for every `std::async(std::launch::async, ...)` call; there is no pool. The task modes therefore only run up to **128 tiles** per dimension (about 360,000 tasks); above that, or when the system refuses to create another thread (`std::system_error`), their column is `nan`.
+- **BLAS slots.** At most `std::thread::hardware_concurrency()` tasks run a BLAS call at the same time; the others wait for a free slot (`std::counting_semaphore`). OpenBLAS keeps only 2 x its build-time `NUM_THREADS` call buffers and corrupts memory when more threads call it at once.
+- **TBB is required.** libstdc++ implements `std::execution::par` on top of TBB and silently runs it *sequentially* when the TBB headers are not found (`_GLIBCXX_USE_TBB_PAR_BACKEND` is `__has_include(<tbb/tbb.h>)`). CMake therefore stops with an error if it cannot find TBB. The loop modes use the TBB worker threads, which follow the CPU affinity mask.
+- **Thread count column.** `threads` in the result file is `std::thread::hardware_concurrency()`, i.e. all hardware threads of the machine; it ignores CPU affinity masks (`taskset`, `srun --cpus-per-task`).
 
 ## Dependencies
 
-No dependencies beyond the [common ones](../README.md#dependencies).
+Common dependencies are listed in the [top-level README](../README.md#dependencies).
+
+| Dependency | |
+|---|---|
+| TBB (oneTBB 2021.12.0) | required: backend of `std::execution::par` in libstdc++ |
 
 ## Build
 
@@ -33,16 +40,11 @@ No dependencies beyond the [common ones](../README.md#dependencies).
 ## Run
 
 ```bash
-srun --cpu-bind=cores ./build/cholesky_std \
+./build/cholesky_std \
   --loop=1 --size_start=1024 --size_stop=65536 \
   --tiles_start=64 --tiles_stop=64
 ```
 
-The worker count follows the CPU affinity mask; set `CHOLESKY_THREADS=N` to override it.
-
-`--placement owner|none` (default `owner`): with `owner`, tasks and tiles are placed on the worker that owns the tile; with `none`, a ready task is queued on the worker that released it (round-robin when released from the main thread) and tiles are generated without placement. Applies to `async_future`, `sync_future` and `async_void`; the loop and `*_naive` modes are never placed. With `none` the result file name gets a `noplace_` tag.
-
 ```bash
-sbatch run.sh          # owner placement (default)
-sbatch run.sh none     # no placement
+sbatch run.sh
 ```

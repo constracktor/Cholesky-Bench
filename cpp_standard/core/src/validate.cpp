@@ -6,7 +6,6 @@
 
 #include "validate.hpp"
 
-#include "task_backend.hpp"
 #include "tile_generation.hpp"
 
 #ifdef ENABLE_MKL
@@ -17,6 +16,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <execution>
+#include <numeric>
 
 namespace cpu
 {
@@ -58,64 +59,66 @@ double cholesky_residual(std::size_t problem_size, std::size_t n_tiles, const Ti
     std::vector<double> r_row(n_tiles, 0.0);
     std::vector<double> a_row(n_tiles, 0.0);
 
-    std_backend::parallel_for(
-        std::size_t{ 0 },
-        n_tiles,
-        [&](std::size_t m)
-        {
-            std::vector<double> C(static_cast<std::size_t>(N) * static_cast<std::size_t>(N));
+    std::vector<std::size_t> rows(n_tiles);
+    std::iota(rows.begin(), rows.end(), std::size_t{ 0 });
+    std::for_each(std::execution::par,
+                  rows.begin(),
+                  rows.end(),
+                  [&](std::size_t m)
+                  {
+                      std::vector<double> C(static_cast<std::size_t>(N) * static_cast<std::size_t>(N));
 
-            double row_r = 0.0;
-            double row_a = 0.0;
-            for (std::size_t n = 0; n <= m; ++n)
-            {
-                // Reconstruct (L L^T)_{m,n} = sum_{k=0}^{n} L_{m,k} * L_{n,k}^T.
-                std::fill(C.begin(), C.end(), 0.0);
-                for (std::size_t k = 0; k <= n; ++k)
-                {
-                    const auto &Lmk = Ltile(m, k);
-                    const auto &Lnk = Ltile(n, k);
-                    cblas_dgemm(
-                        CblasRowMajor,
-                        CblasNoTrans,
-                        CblasTrans,
-                        N,
-                        N,
-                        N,
-                        1.0,
-                        Lmk.data(),
-                        N,
-                        Lnk.data(),
-                        N,
-                        1.0,
-                        C.data(),
-                        N);
-                }
+                      double row_r = 0.0;
+                      double row_a = 0.0;
+                      for (std::size_t n = 0; n <= m; ++n)
+                      {
+                          // Reconstruct (L L^T)_{m,n} = sum_{k=0}^{n} L_{m,k} * L_{n,k}^T.
+                          std::fill(C.begin(), C.end(), 0.0);
+                          for (std::size_t k = 0; k <= n; ++k)
+                          {
+                              const auto &Lmk = Ltile(m, k);
+                              const auto &Lnk = Ltile(n, k);
+                              cblas_dgemm(
+                                  CblasRowMajor,
+                                  CblasNoTrans,
+                                  CblasTrans,
+                                  N,
+                                  N,
+                                  N,
+                                  1.0,
+                                  Lmk.data(),
+                                  N,
+                                  Lnk.data(),
+                                  N,
+                                  1.0,
+                                  C.data(),
+                                  N);
+                          }
 
-                // Regenerate the original A tile deterministically
-                const std::vector<double> A_tile = gen_tile(m, n, static_cast<std::size_t>(N), n_tiles);
+                          // Regenerate the original A tile deterministically
+                          const std::vector<double> A_tile = gen_tile(m, n, static_cast<std::size_t>(N), n_tiles);
 
-                double tile_r = 0.0;
-                double tile_a = 0.0;
-                for (std::size_t idx = 0; idx < A_tile.size(); ++idx)
-                {
-                    const double d = A_tile[idx] - C[idx];
-                    tile_r += d * d;
-                    tile_a += A_tile[idx] * A_tile[idx];
-                }
+                          double tile_r = 0.0;
+                          double tile_a = 0.0;
+                          for (std::size_t idx = 0; idx < A_tile.size(); ++idx)
+                          {
+                              const double d = A_tile[idx] - C[idx];
+                              tile_r += d * d;
+                              tile_a += A_tile[idx] * A_tile[idx];
+                          }
 
-                // Only the lower triangular tile region is stored. A diagonal
-                // tile already carries full symmetric data (gen_tile fills
-                // both halves), so its squared-Frobenius contribution is
-                // counted once. An off-diagonal tile stands in for itself
-                // and its unstored transpose, so it counts twice.
-                const double weight = (m == n) ? 1.0 : 2.0;
-                row_r += weight * tile_r;
-                row_a += weight * tile_a;
-            }
-            r_row[m] = row_r;
-            a_row[m] = row_a;
-        });
+                          // Only the lower triangular tile region is stored. A diagonal
+                          // tile already carries full symmetric data (gen_tile fills
+                          // both halves), so its squared-Frobenius contribution is
+                          // counted once. An off-diagonal tile stands in for itself
+                          // and its unstored transpose, so it counts twice.
+                          const double weight = (m == n) ? 1.0 : 2.0;
+                          row_r += weight * tile_r;
+                          row_a += weight * tile_a;
+                      }
+                      r_row[m] = row_r;
+                      a_row[m] = row_a;
+                  });
 
     double r_norm_sq = 0.0;
     double a_norm_sq = 0.0;

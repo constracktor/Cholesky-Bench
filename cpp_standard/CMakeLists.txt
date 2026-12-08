@@ -64,8 +64,21 @@ if(BUILD_CORE)
     endif()
   endif()
 
-  # The worker-pool backend needs a threading library.
+  # std::async needs a threading library.
   find_package(Threads REQUIRED)
+
+  # std::execution::par needs TBB with libstdc++: without TBB headers the
+  # parallel algorithms silently run sequentially, so refuse to build.
+  find_package(TBB)
+  if(NOT TBB_FOUND)
+    message(
+      FATAL_ERROR
+        "TBB not found. libstdc++ runs std::execution::par sequentially "
+        "without TBB, so the loop modes would not be parallel. Install TBB "
+        "(e.g. spack install tbb) and make it visible to CMake (e.g. spack "
+        "load tbb, or set TBB_DIR).")
+  endif()
+  message(STATUS "TBB ${TBB_VERSION} found at ${TBB_DIR}")
 
   add_subdirectory(core)
 

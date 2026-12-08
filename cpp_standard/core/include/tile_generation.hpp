@@ -9,12 +9,9 @@
 
 #pragma once
 
-#include "task_backend.hpp"
 #include <vector>
 
 using Tiled_vector_matrix = std::vector<std::vector<double>>;
-using Tiled_future_matrix = std::vector<std_backend::future<std::vector<double>>>;
-using Tiled_void_matrix = std::vector<std_backend::future<void>>;
 
 /**
  * @brief Generate a tile of a random symmetric positive-definite tiled matrix
@@ -27,26 +24,10 @@ using Tiled_void_matrix = std::vector<std_backend::future<void>>;
 std::vector<double> gen_tile(std::size_t row, std::size_t col, std::size_t N, std::size_t n_tiles);
 
 /**
- * @brief Generate a Tiled_vector_matrix of filled vectors
+ * @brief Generate a Tiled_vector_matrix of filled vectors (tile rows generated with std::execution::par)
  * @param problem_size total dimension of the matrix
  * @param n_tiles    tiles per dimension
- * @param owner_placed generate each tile on its owner worker (first touch places its pages in the owner's NUMA domain)
  * @return Tiled matrix where lower triangle populated with filled vector
  */
-Tiled_vector_matrix gen_tiled_matrix(std::size_t problem_size, std::size_t n_tiles, bool owner_placed = false);
-
-/**
- * @brief Generate a Tiled_future_matrix of ready and filled vector futures
- * @param problem_size total dimension of the matrix
- * @param n_tiles    tiles per dimension
- * @return Tiled matrix where lower triangle populated with ready vector futures
- */
-Tiled_future_matrix gen_futurized_tiled_matrix(std::size_t problem_size, std::size_t n_tiles);
-
-/**
- * @brief Generate a Tiled_void_matrix of ready void futures
- * @param n_tiles    tiles per dimension
- * @return Tiled matrix where lower triangle populated with ready void futures
- */
-Tiled_void_matrix gen_void_tiled_matrix(std::size_t n_tiles);
+Tiled_vector_matrix gen_tiled_matrix(std::size_t problem_size, std::size_t n_tiles);
 #endif

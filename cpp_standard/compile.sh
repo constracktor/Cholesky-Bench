@@ -1,8 +1,8 @@
 #!/bin/bash
 # Usage: compile.sh
 #
-# Builds the pure-standard-library Cholesky benchmark (continuation-based tasking
-# and fork-join loops on a work-stealing thread pool).
+# Builds the standard-library Cholesky benchmark (std::async tasks and
+# std::execution::par loops; the parallel algorithms need TBB with libstdc++).
 #
 # CMake project options can be overridden via environment variables
 # (defaults match the project's CMakeLists.txt defaults):
@@ -44,7 +44,8 @@ fi
 ################################################################################
 # Configurations
 #
-# The standard-library build only needs a C++20 compiler and a sequential BLAS.
+# The standard-library build needs a C++20 compiler, a sequential BLAS and TBB
+# (without TBB, libstdc++ runs std::execution::par sequentially; CMake stops).
 # On the project's clusters these come from Spack/modules; elsewhere the
 # find_package() calls in CMake pick up system installs.
 ################################################################################
@@ -58,18 +59,20 @@ if command -v spack &>/dev/null; then
     export CC=gcc
     export CXX=g++
     spack load openblas@0.3.28%gcc@14.2.0 threads=none
+    spack load intel-tbb%gcc@14.2.0
 
   elif [[ "$HOSTNAME" == "nasrin0" || "$HOSTNAME" == "nasrin1" ]]; then
     module load gcc/14.2.0
     export CC=gcc
     export CXX=g++
     spack load openblas@0.3.28%gcc@14.2.0 arch=linux-almalinux9-zen3 threads=none
+    spack load intel-tbb@2021.12.0%gcc@14.2.0 arch=linux-almalinux9-zen3
 
   else
     echo "Hostname is $HOSTNAME — no action taken (relying on system toolchain)."
   fi
 else
-  echo "Spack command not found. Relying on the system toolchain / BLAS."
+  echo "Spack command not found. Relying on the system toolchain / BLAS / TBB."
 fi
 
 ################################################################################
