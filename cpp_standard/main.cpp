@@ -10,6 +10,7 @@
 #ifdef ENABLE_VALIDATION
 #include "validate.hpp"
 #endif
+#include <cctype>
 #include <cstdlib>
 #include <fstream>
 #include <iostream>
@@ -54,8 +55,9 @@ std::size_t parse_size(const std::string &key, const std::string &val, const cha
 {
     try
     {
-        auto value = static_cast<std::size_t>(std::stoull(val));
-        if (value == 0)
+        std::size_t pos = 0;
+        auto value = static_cast<std::size_t>(std::stoull(val, &pos));
+        if (value == 0 || pos != val.size() || !std::isdigit(static_cast<unsigned char>(val[0])))
         {
             throw std::invalid_argument("zero");
         }

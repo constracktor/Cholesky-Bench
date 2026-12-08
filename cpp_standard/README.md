@@ -17,9 +17,8 @@ The pool has a **fixed number of worker threads**, one thread per CPU in the pro
 | `async_future_naive` | Plain `std::async` tasking, no custom runtime: one OS thread per task, waiting on the `std::shared_future` of the tasks it depends on |
 | `sync_future_naive` | Plain `std::async` tasking with a barrier after each POTRF, TRSM and SYRK/GEMM phase |
 
-> The two `*_naive` modes are the plain-standard-library reference: they show what `std::async` alone gives without the thread pool above. With libstdc++ every task is an OS thread, so they only run up to 128 tiles (`nan` above, or when the system refuses to create more threads) and fall behind the pool-based modes as the task count grows: at 128 tiles, problem size 32768 and 128 threads, `async_future_naive` takes about 2x and `sync_future_naive` about 4x as long as `async_future` and `sync_future`.
+> The two `*_naive` modes are the plain-standard-library reference: they show what `std::async` alone gives without the thread pool above. With libstdc++ every task is an OS thread, so they only run up to 128 tiles (`nan` above, or when the system refuses to create more threads) and fall behind the pool-based modes as the task count grows: at 128 tiles, problem size 32768 and 128 threads, `async_future_naive` takes about 2x and `sync_future_naive` about 4x as long as `async_future` and `sync_future`. At most one BLAS call per worker thread runs at a time (further tasks wait for a free slot): OpenBLAS keeps only 2 x its build-time `NUM_THREADS` call buffers and corrupts memory when more threads call it at once.
 
-> Note on scheduling: the std pool never blocks a worker on an unready dependency (continuations are used instead), and it steals work between workers, trying workers of its own NUMA domain first.
 
 ## Dependencies
 

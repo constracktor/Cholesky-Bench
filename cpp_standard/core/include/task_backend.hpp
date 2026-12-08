@@ -169,9 +169,6 @@ class pool
         return static_cast<int>(members[(col + row / domains_.size()) % members.size()]);
     }
 
-    /// True when called from one of the pool's threads.
-    static bool in_pool() noexcept { return self_id() != npos; }
-
   private:
     /// Wake a sleeping worker unless some worker is already searching for work (it will find the new task, and wake
     /// another worker itself if it turns out to be the last searcher).
@@ -637,7 +634,7 @@ auto dataflow_on_tile(std::size_t row, std::size_t col, F &&f, Args &&...args)
     std::apply(
         [&](auto &...a)
         {
-            auto reg = [&](auto &x)
+            [[maybe_unused]] auto reg = [&](auto &x)
             {
                 if constexpr (is_future_v<std::decay_t<decltype(x)>>)
                 {
@@ -766,8 +763,8 @@ void parallel_for(std::size_t begin, std::size_t end, F &&f, std::size_t chunk =
     st->body = const_cast<void *>(static_cast<const void *>(std::addressof(f)));
     st->invoke = [](void *b, std::size_t i) { (*static_cast<Body *>(b))(i); };
 
-    // The caller is one participant; the pool supplies the rest (a pool thread calling this counts as one of them).
-    const std::size_t helpers = std::min(n_chunks - 1, p.size() - (detail::pool::in_pool() ? 1 : 0));
+    // The caller is one participant; the pool supplies the rest, so at most pool-size threads run chunks.
+    const std::size_t helpers = std::min(n_chunks - 1, p.size() - 1);
     for (std::size_t h = 0; h < helpers; ++h)
     {
         p.submit(new detail::loop_helper(st));

@@ -12,6 +12,7 @@
 #include <functional>
 #include <future>
 #include <iostream>
+#include <semaphore>
 
 namespace cpu
 {
@@ -366,6 +367,10 @@ void right_looking_cholesky_tiled_naive(Variant variant, Tiled_vector_matrix &ti
     // Tile parameters
     const int N = static_cast<int>(isqrt_exact(tiles[0].size()));
     const std::size_t n_tiles = isqrt_exact(tiles.size());
+    // At most one BLAS call per worker thread at a time, as in the other modes: OpenBLAS has a fixed number of
+    // per-call buffers (2 x its NUM_THREADS) and corrupts memory when more threads call it at once. A task takes a
+    // slot only around its BLAS call, never while it waits for its inputs.
+    std::counting_semaphore<> blas(static_cast<std::ptrdiff_t>(std_backend::thread_count()));
 
     switch (variant)
     {
@@ -385,10 +390,12 @@ void right_looking_cholesky_tiled_naive(Variant variant, Tiled_vector_matrix &ti
                     // POTRF: Compute Cholesky factor L
                     done[k * n_tiles + k] =
                         std::async(std::launch::async,
-                                   [&tiles, wait, N, k, n_tiles, dep_a = done[k * n_tiles + k]]
+                                   [&tiles, &blas, wait, N, k, n_tiles, dep_a = done[k * n_tiles + k]]
                                    {
                                        wait(dep_a);
+                                       blas.acquire();
                                        potrf(tiles[k * n_tiles + k], N);
+                                       blas.release();
                                    })
                             .share();
                     for (std::size_t m = k + 1; m < n_tiles; m++)
@@ -398,6 +405,7 @@ void right_looking_cholesky_tiled_naive(Variant variant, Tiled_vector_matrix &ti
                             std::async(
                                 std::launch::async,
                                 [&tiles,
+                                 &blas,
                                  wait,
                                  N,
                                  k,
@@ -408,7 +416,9 @@ void right_looking_cholesky_tiled_naive(Variant variant, Tiled_vector_matrix &ti
                                 {
                                     wait(dep_l);
                                     wait(dep_a);
+                                    blas.acquire();
                                     trsm(tiles[k * n_tiles + k], tiles[m * n_tiles + k], N, N, Blas_trans, Blas_right);
+                                    blas.release();
                                 })
                                 .share();
                     }
@@ -418,6 +428,7 @@ void right_looking_cholesky_tiled_naive(Variant variant, Tiled_vector_matrix &ti
                         done[m * n_tiles + m] =
                             std::async(std::launch::async,
                                        [&tiles,
+                                        &blas,
                                         wait,
                                         N,
                                         k,
@@ -428,7 +439,9 @@ void right_looking_cholesky_tiled_naive(Variant variant, Tiled_vector_matrix &ti
                                        {
                                            wait(dep_b);
                                            wait(dep_a);
+                                           blas.acquire();
                                            syrk(tiles[m * n_tiles + m], tiles[m * n_tiles + k], N);
+                                           blas.release();
                                        })
                                 .share();
                         for (std::size_t n = k + 1; n < m; n++)
@@ -438,6 +451,7 @@ void right_looking_cholesky_tiled_naive(Variant variant, Tiled_vector_matrix &ti
                                 std::async(
                                     std::launch::async,
                                     [&tiles,
+                                     &blas,
                                      wait,
                                      N,
                                      k,
@@ -451,6 +465,7 @@ void right_looking_cholesky_tiled_naive(Variant variant, Tiled_vector_matrix &ti
                                         wait(dep_a);
                                         wait(dep_b);
                                         wait(dep_c);
+                                        blas.acquire();
                                         gemm(tiles[m * n_tiles + k],
                                              tiles[n * n_tiles + k],
                                              tiles[m * n_tiles + n],
@@ -459,6 +474,7 @@ void right_looking_cholesky_tiled_naive(Variant variant, Tiled_vector_matrix &ti
                                              N,
                                              Blas_no_trans,
                                              Blas_trans);
+                                        blas.release();
                                     })
                                     .share();
                         }
@@ -475,7 +491,14 @@ void right_looking_cholesky_tiled_naive(Variant variant, Tiled_vector_matrix &ti
             for (std::size_t k = 0; k < n_tiles; k++)
             {
                 // POTRF: Compute Cholesky factor L
-                std::async(std::launch::async, [&] { potrf(tiles[k * n_tiles + k], N); }).get();
+                std::async(std::launch::async,
+                           [&]
+                           {
+                               blas.acquire();
+                               potrf(tiles[k * n_tiles + k], N);
+                               blas.release();
+                           })
+                    .get();
 
                 // TRSM: Solve X * L^T = A
                 std::vector<std::future<void>> phase;
@@ -484,7 +507,11 @@ void right_looking_cholesky_tiled_naive(Variant variant, Tiled_vector_matrix &ti
                     phase.push_back(std::async(
                         std::launch::async,
                         [&, m]
-                        { trsm(tiles[k * n_tiles + k], tiles[m * n_tiles + k], N, N, Blas_trans, Blas_right); }));
+                        {
+                            blas.acquire();
+                            trsm(tiles[k * n_tiles + k], tiles[m * n_tiles + k], N, N, Blas_trans, Blas_right);
+                            blas.release();
+                        }));
                 }
                 // Synchronize
                 for (auto &f : phase)
@@ -496,13 +523,20 @@ void right_looking_cholesky_tiled_naive(Variant variant, Tiled_vector_matrix &ti
                 for (std::size_t m = k + 1; m < n_tiles; m++)
                 {
                     // SYRK: A = A - B * B^T
-                    phase.push_back(std::async(
-                        std::launch::async, [&, m] { syrk(tiles[m * n_tiles + m], tiles[m * n_tiles + k], N); }));
+                    phase.push_back(std::async(std::launch::async,
+                                               [&, m]
+                                               {
+                                                   blas.acquire();
+                                                   syrk(tiles[m * n_tiles + m], tiles[m * n_tiles + k], N);
+                                                   blas.release();
+                                               }));
                     for (std::size_t n = k + 1; n < m; n++)
                     {
                         // GEMM: C = C - A * B^T
                         phase.push_back(std::async(std::launch::async,
-                                                   [&, m, n] {
+                                                   [&, m, n]
+                                                   {
+                                                       blas.acquire();
                                                        gemm(tiles[m * n_tiles + k],
                                                             tiles[n * n_tiles + k],
                                                             tiles[m * n_tiles + n],
@@ -511,6 +545,7 @@ void right_looking_cholesky_tiled_naive(Variant variant, Tiled_vector_matrix &ti
                                                             N,
                                                             Blas_no_trans,
                                                             Blas_trans);
+                                                       blas.release();
                                                    }));
                     }
                 }

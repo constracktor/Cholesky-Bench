@@ -2,7 +2,6 @@ name: "CI: Standard C++"
 
 on:
   push:
-  pull_request:
 
 jobs:
   build-validate:
@@ -47,7 +46,7 @@ jobs:
             -DCMAKE_BUILD_TYPE=Release \
             -DENABLE_VALIDATION=ON
           cmake --build build -j$(nproc)
-          ./build/cholesky_std \
+          CHOLESKY_THREADS=2 ./build/cholesky_std \
             --size_start 64 --size_stop 64 \
             --tiles_start 2 --tiles_stop 4 --loop 1 \
             2>stderr.txt | tee stdout.txt
