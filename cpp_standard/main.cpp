@@ -19,10 +19,6 @@
 #include <system_error>
 #include <vector>
 
-#ifdef __GLIBC__
-#include <malloc.h>
-#endif
-
 namespace
 {
 
@@ -146,16 +142,6 @@ Options parse_args(int argc, char *argv[])
 
 int main(int argc, char *argv[])
 {
-#ifdef __GLIBC__
-    // glibc serves every allocation of at least 128 KiB with a mapping of its own. A fine tiling has tens of thousands
-    // of such tiles (e.g. 512x512 tiles of 128x128 doubles), which exceeds vm.max_map_count (65530). Keep tile data on
-    // the heap instead (32 MiB is the largest threshold glibc accepts).
-    constexpr int max_mmap_threshold = 32 * 1024 * 1024;
-    if (mallopt(M_MMAP_THRESHOLD, max_mmap_threshold) == 0)
-    {
-        std::cerr << "warning: mallopt(M_MMAP_THRESHOLD) failed" << std::endl;
-    }
-#endif
     ///////////////////////////////////////////////////////////////////////////
     // cmdline arguments
     const Options opt = parse_args(argc, argv);
