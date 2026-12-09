@@ -77,9 +77,11 @@ The binaries can also be started directly from the runtime directory (`./build/c
 
 | Argument | Default | Description |
 |----------|---------|-------------|
-| `--loop` / `--loop=` | 1 | Number of timed repetitions per configuration |
+| `--loop` | 1 | Number of timed repetitions per configuration |
 | `--size_start` / `--size_stop` | 32 / 128 | Problem size range (doubled each step) |
 | `--tiles_start` / `--tiles_stop` | 16 / 32 | Tile count range (doubled each step). Accepted but ignored by the `reference/` binary, which has no tiling axis. |
+
+Every option is written either `--name value` or `--name=value`. Values must be positive integers; unknown options and invalid values stop the program with an error. The tiled runtimes skip combinations where the problem size is not divisible by the tile count.
 
 ## Output
 
@@ -89,7 +91,7 @@ Results are appended to a text file in the working directory:
 runtimes_<runtime>_cholesky_<suffix>.txt
 ```
 
-The suffix encodes which dimension is swept: `tile_` if tiles vary, `size_` if size varies, followed by the loop count. The file uses `;`-separated columns: `threads;problem_size;tile_size;n_tiles` followed by one runtime column per mode.
+The suffix encodes which dimension is swept: `tile_` if tiles vary, `size_` if size varies, followed by the loop count. The file uses `;`-separated columns: `threads;problem_size;tile_size;n_tiles` followed by one runtime column per mode. `threads` is the number of worker threads the runtime uses; `cpp_standard/` reports `std::thread::hardware_concurrency()`, because the standard library cannot query the CPU affinity mask.
 
 The `reference/` binary reports a `lapacke` column plus a `plasma` column when built with `ENABLE_PLASMA=ON`, with `tile_size = problem_size` and `n_tiles = 1`, so its runtime files merge cleanly with the tiled benchmarks on the `problem_size` key.
 
@@ -108,6 +110,8 @@ Each runtime directory is its own standalone CMake project with its own dependen
 ## Contributing
 
 We would be happy to expand Cholesky-Bench to additional asynchronous many-task (AMT) runtimes. If you would like to add an implementation, feel free to open a pull request.
+
+A new runtime directory `<runtime>/` follows the conventions in this README: binary `cholesky_<runtime>`, result files `runtimes_<runtime>_cholesky_*.txt`, the common command-line arguments, the build options, `compile.sh` and `run.sh`, and a `README.md` and CI workflow of its own. `scripts/check_consistency.sh` checks these conventions and runs in CI; add the new directory to its lists.
 
 ## How to cite
 
