@@ -61,3 +61,66 @@ jobs:
             exit 1
           fi
           echo "All residuals within tolerance."
+
+  build-validate-llvm:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    env:
+      GITHUB_USER: ${{ github.actor }}
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    strategy:
+      fail-fast: false
+      matrix:
+        dynamic_schedule: [OFF, ON]
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: spack/setup-spack@v3
+        with:
+          spack_ref: releases/v1.1
+          packages_ref: v2025.11.0
+          buildcache: true
+
+      - name: Add binary cache mirror
+        run: |
+          spack mirror add --oci-username-variable GITHUB_USER --oci-password-variable GITHUB_TOKEN \
+            ci-buildcache oci://ghcr.io/${{ github.repository_owner }}/cholesky-bench-buildcache-openmp
+
+      - name: Install LLVM/Clang and its OpenMP runtime
+        run: sudo apt-get update && sudo apt-get install -y clang-18 libomp-18-dev
+
+      - name: Install dependencies
+        run: |
+          spack compiler find
+          spack external find
+          spack install --no-check-signature openblas@0.3.28 threads=none
+
+      - name: Configure, build and validate (LLVM, ENABLE_DYNAMIC_SCHEDULE=${{ matrix.dynamic_schedule }})
+        working-directory: openmp
+        run: |
+          eval $(spack load --sh openblas@0.3.28 threads=none)
+          cmake -B build \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER=clang-18 \
+            -DCMAKE_CXX_COMPILER=clang++-18 \
+            -DENABLE_VALIDATION=ON \
+            -DENABLE_DYNAMIC_SCHEDULE=${{ matrix.dynamic_schedule }}
+          cmake --build build -j$(nproc)
+          OMP_NUM_THREADS=2 OMP_MAX_TASK_PRIORITY=16 \
+            ./build/cholesky_openmp \
+            --size_start 64 --size_stop 64 \
+            --tiles_start 2 --tiles_stop 4 --loop 1 \
+            2>stderr.txt | tee stdout.txt
+          cat stderr.txt
+          if grep -q "Validation warning" stderr.txt; then
+            echo "FAILED: residual exceeds tolerance"
+            exit 1
+          fi
+          if ! grep -q "\[validate\]" stdout.txt; then
+            echo "FAILED: no validation output found (ENABLE_VALIDATION may not have taken effect)"
+            exit 1
+          fi
+          echo "All residuals within tolerance."
