@@ -49,6 +49,12 @@ int main(int argc, char *argv[])
     const std::size_t STOP_TILES = vm["tiles_stop"].as<std::size_t>();
     const std::size_t STEP_TILES = 2;
 
+    if (LOOP == 0 || START_SIZE == 0 || STOP_SIZE == 0 || START_TILES == 0 || STOP_TILES == 0)
+    {
+        std::cerr << "--loop, --size_start, --size_stop, --tiles_start and --tiles_stop must be positive" << std::endl;
+        return 1;
+    }
+
     // print and write results
     bool HEADER_FLAG = true;
     std::string runtime_file_path = "runtimes_hpx_cholesky_";

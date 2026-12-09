@@ -12,7 +12,9 @@
 #ifdef ENABLE_PLASMA
 #include <plasma.h>
 #endif
+#include <cctype>
 #include <cstddef>
+#include <cstdlib>
 #include <exception>
 #include <fstream>
 #include <iostream>
@@ -21,6 +23,29 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
+
+namespace
+{
+// Positive integer, whole string; anything else ends the program.
+std::size_t parse_size(const std::string &key, const std::string &val)
+{
+    try
+    {
+        std::size_t pos = 0;
+        auto value = static_cast<std::size_t>(std::stoull(val, &pos));
+        if (value == 0 || pos != val.size() || !std::isdigit(static_cast<unsigned char>(val[0])))
+        {
+            throw std::invalid_argument("not a positive integer");
+        }
+        return value;
+    }
+    catch (const std::exception &)
+    {
+        std::cerr << "Invalid value for --" << key << ": '" << val << "'" << std::endl;
+        std::exit(1);
+    }
+}
+}  // namespace
 
 int main(int argc, char *argv[])
 {
@@ -32,22 +57,49 @@ int main(int argc, char *argv[])
     for (int i = 1; i < argc; ++i)
     {
         std::string arg = argv[i];
-        if (arg == "--loop" && i + 1 < argc)
+        if (arg.rfind("--", 0) != 0)
         {
-            loop = std::stoul(argv[++i]);
+            std::cerr << "Unexpected argument: '" << arg << "'" << std::endl;
+            return 1;
         }
-        else if (arg == "--size_start" && i + 1 < argc)
+        // "--key=value" or "--key value"
+        std::string key = arg.substr(2), val;
+        auto eq = key.find('=');
+        if (eq != std::string::npos)
         {
-            size_start = std::stoul(argv[++i]);
+            val = key.substr(eq + 1);
+            key = key.substr(0, eq);
         }
-        else if (arg == "--size_stop" && i + 1 < argc)
+        else
         {
-            size_stop = std::stoul(argv[++i]);
+            if (i + 1 >= argc)
+            {
+                std::cerr << "Missing value for --" << key << std::endl;
+                return 1;
+            }
+            val = argv[++i];
         }
-        else if ((arg == "--tiles_start" || arg == "--tiles_stop") && i + 1 < argc)
+
+        if (key == "loop")
         {
-            // Accept-and-ignore for CLI parity with the tiled variants.
-            ++i;
+            loop = parse_size(key, val);
+        }
+        else if (key == "size_start")
+        {
+            size_start = parse_size(key, val);
+        }
+        else if (key == "size_stop")
+        {
+            size_stop = parse_size(key, val);
+        }
+        else if (key == "tiles_start" || key == "tiles_stop")
+        {
+            parse_size(key, val);  // accepted and ignored: no tiling axis
+        }
+        else
+        {
+            std::cerr << "Unknown option: --" << key << std::endl;
+            return 1;
         }
     }
     ///////////////////////////////////////////////////////////////////////////

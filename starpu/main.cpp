@@ -11,10 +11,13 @@
 #include "validate.hpp"
 #endif
 
+#include <cctype>
 #include <cstdlib>
+#include <exception>
 #include <fstream>
 #include <iostream>
 #include <starpu.h>
+#include <stdexcept>
 #include <string>
 #include <thread>
 
@@ -39,10 +42,29 @@ const char *find_arg(int argc, char **argv, const std::string &name)
     return nullptr;
 }
 
-std::size_t arg_value(int argc, char **argv, const std::string &name, std::size_t fallback)
+std::size_t arg_value(int argc, char **argv, const std::string &name, std::size_t fallback, bool allow_zero = false)
 {
     const char *value = find_arg(argc, argv, name);
-    return value ? static_cast<std::size_t>(std::strtoull(value, nullptr, 10)) : fallback;
+    if (!value)
+    {
+        return fallback;
+    }
+    const std::string text = value;
+    try
+    {
+        std::size_t pos = 0;
+        auto result = static_cast<std::size_t>(std::stoull(text, &pos));
+        if ((result == 0 && !allow_zero) || pos != text.size() || !std::isdigit(static_cast<unsigned char>(text[0])))
+        {
+            throw std::invalid_argument("not a valid integer");
+        }
+        return result;
+    }
+    catch (const std::exception &)
+    {
+        std::cerr << "Invalid value for " << name << ": '" << text << "'" << std::endl;
+        std::exit(1);
+    }
 }
 }  // namespace
 
@@ -60,7 +82,7 @@ int main(int argc, char *argv[])
     const std::size_t STOP_TILES = arg_value(argc, argv, "--tiles_stop", 32);
     const std::size_t STEP_TILES = 2;
 
-    const std::size_t nthreads = arg_value(argc, argv, "--threads", 0);  // 0: let the runtime decide
+    const std::size_t nthreads = arg_value(argc, argv, "--threads", 0, true);  // 0: let the runtime decide
 
     // Tile/task placement: owner (tiles generated on and tasks restricted to the NUMA domain of the tile owner) or none
     const char *placement_arg = find_arg(argc, argv, "--placement");

@@ -11,10 +11,13 @@
 #endif
 
 #include <algorithm>
+#include <cctype>
 #include <cstdlib>
+#include <exception>
 #include <fstream>
 #include <hwloc.h>
 #include <iostream>
+#include <stdexcept>
 #include <string>
 #include <ttg.h>
 #include <vector>
@@ -31,17 +34,48 @@ std::size_t physical_core_count()
     return (cores > 0) ? static_cast<std::size_t>(cores) : 1;
 }
 
-// Minimal "--name value" command-line lookup (TTG has no program_options).
-std::size_t arg_value(int argc, char **argv, const std::string &name, std::size_t fallback)
+// Minimal command-line lookup accepting both "--name value" and "--name=value" (TTG has no program_options).
+// Returns nullptr if the option is absent.
+const char *find_arg(int argc, char **argv, const std::string &name)
 {
-    for (int i = 1; i + 1 < argc; ++i)
+    for (int i = 1; i < argc; ++i)
     {
-        if (name == argv[i])
+        const std::string arg = argv[i];
+        if (arg == name)
         {
-            return static_cast<std::size_t>(std::strtoull(argv[i + 1], nullptr, 10));
+            return (i + 1 < argc) ? argv[i + 1] : nullptr;
+        }
+        if (arg.size() > name.size() && arg.compare(0, name.size(), name) == 0 && arg[name.size()] == '=')
+        {
+            return argv[i] + name.size() + 1;
         }
     }
-    return fallback;
+    return nullptr;
+}
+
+std::size_t arg_value(int argc, char **argv, const std::string &name, std::size_t fallback, bool allow_zero = false)
+{
+    const char *value = find_arg(argc, argv, name);
+    if (!value)
+    {
+        return fallback;
+    }
+    const std::string text = value;
+    try
+    {
+        std::size_t pos = 0;
+        auto result = static_cast<std::size_t>(std::stoull(text, &pos));
+        if ((result == 0 && !allow_zero) || pos != text.size() || !std::isdigit(static_cast<unsigned char>(text[0])))
+        {
+            throw std::invalid_argument("not a valid integer");
+        }
+        return result;
+    }
+    catch (const std::exception &)
+    {
+        std::cerr << "Invalid value for " << name << ": '" << text << "'" << std::endl;
+        std::exit(1);
+    }
 }
 }  // namespace
 
@@ -59,7 +93,7 @@ int main(int argc, char *argv[])
     const std::size_t STOP_TILES = arg_value(argc, argv, "--tiles_stop", 32);
     const std::size_t STEP_TILES = 2;
 
-    const std::size_t nthreads = arg_value(argc, argv, "--threads", 0);  // 0: let the runtime decide
+    const std::size_t nthreads = arg_value(argc, argv, "--threads", 0, true);  // 0: let the runtime decide
 
     // Pass all other args to TTG's parser.
     static const std::vector<std::string> own_args = { "--threads",   "--loop",        "--size_start",
@@ -67,9 +101,13 @@ int main(int argc, char *argv[])
     std::vector<char *> ttg_argv = { argv[0] };
     for (int i = 1; i < argc; ++i)
     {
-        if (std::find(own_args.begin(), own_args.end(), argv[i]) != own_args.end())
+        const std::string name = std::string(argv[i]).substr(0, std::string(argv[i]).find('='));
+        if (std::find(own_args.begin(), own_args.end(), name) != own_args.end())
         {
-            ++i;  // skip the value
+            if (name == argv[i])
+            {
+                ++i;  // skip the value
+            }
         }
         else
         {
