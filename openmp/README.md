@@ -39,14 +39,14 @@ ENABLE_DYNAMIC_SCHEDULE=ON ./compile.sh llvm
 
 ## Run
 
-`OMP_PLACES=numa_domains` is an OpenMP 5.1 value (GCC >= 14). With older runtimes `task_domain` runs as a single team.
-
 ```bash
 OMP_NUM_THREADS=128 OMP_PROC_BIND=spread,close OMP_PLACES=numa_domains \
   ./build/cholesky_openmp \
   --loop 1 --size_start 1024 --size_stop 65536 \
   --tiles_start 64 --tiles_stop 64
 ```
+
+The thread count is set with `OMP_NUM_THREADS`. `OMP_PLACES=numa_domains` is an OpenMP 5.1 value (GCC >= 14); with older runtimes `task_domain` runs as a single team.
 
 | Argument | Default | Description |
 |----------|---------|-------------|

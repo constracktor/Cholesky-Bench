@@ -24,6 +24,8 @@ Common dependencies are listed in the [top-level README](../README.md#dependenci
 ./compile.sh   # always gcc
 ```
 
+No runtime-specific build options; the common ones are in the [top-level README](../README.md#cmake-options).
+
 ## Run
 
 ```bash
@@ -32,6 +34,12 @@ Common dependencies are listed in the [top-level README](../README.md#dependenci
   --loop 1 --size_start 1024 --size_stop 65536 \
   --tiles_start 64 --tiles_stop 64
 ```
+
+The thread count is set with `--threads`.
+
+| Argument | Default | Description |
+|----------|---------|-------------|
+| `--threads N` | all physical cores | Number of PaRSEC worker threads. Other arguments are passed on to TTG/PaRSEC. |
 
 ```bash
 sbatch run.sh

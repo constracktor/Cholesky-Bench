@@ -51,6 +51,8 @@ OMP_NUM_THREADS=128 OMP_PROC_BIND=close OMP_PLACES=cores \
   --loop 1 --size_start 1024 --size_stop 65536
 ```
 
+The thread count is set with `OMP_NUM_THREADS` (threaded BLAS / PLASMA). `--tiles_start` and `--tiles_stop` are accepted and ignored. No runtime-specific arguments.
+
 ```bash
 sbatch run.sh   # defaults to N=65280 (see PLASMA boundary note)
 ```

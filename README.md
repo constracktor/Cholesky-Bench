@@ -111,7 +111,7 @@ Each runtime directory is its own standalone CMake project with its own dependen
 
 We would be happy to expand Cholesky-Bench to additional asynchronous many-task (AMT) runtimes. If you would like to add an implementation, feel free to open a pull request.
 
-A new runtime directory `<runtime>/` follows the conventions in this README: binary `cholesky_<runtime>`, result files `runtimes_<runtime>_cholesky_*.txt`, the common command-line arguments, the build options, `compile.sh` and `run.sh`, and a `README.md` and CI workflow of its own. `scripts/check_consistency.sh` checks these conventions and runs in CI; add the new directory to its lists.
+A new runtime directory `<runtime>/` follows the conventions in this README: binary `cholesky_<runtime>`, result files `runtimes_<runtime>_cholesky_*.txt`, the common command-line arguments, the build options, `compile.sh` and `run.sh`, and a CI workflow of its own, plus a `README.md` with the sections Variants, Dependencies, Build and Run (in this order; runtime-specific notes go after Run). `scripts/check_consistency.sh` checks these conventions and runs in CI; add the new directory to its lists.
 
 ## How to cite
 

@@ -45,6 +45,9 @@ for r in $ALL; do
   check "$r/main.cpp: default --size_start 32" grep -Eq 'size_start\b[^;]*\b32\b' "$r/main.cpp"
   check "$r/main.cpp: default --size_stop 128" grep -Eq 'size_stop\b[^;]*\b128\b' "$r/main.cpp"
   check "$r/README.md exists" test -f "$r/README.md"
+  # common README outline: Variants, Dependencies, Build, Run in this order
+  check "$r/README.md: sections Variants, Dependencies, Build, Run in order" \
+    bash -c "grep '^## ' $r/README.md | head -4 | tr '\n' '|' | grep -q '^## Variants|## Dependencies|## Build|## Run|\$'"
   check "CI workflow for $r" test -f ".github/workflows/ci-$r.yml"
 done
 
