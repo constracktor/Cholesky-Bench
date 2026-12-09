@@ -17,8 +17,6 @@ Each runtime lives in its own directory and is a standalone CMake project. Its `
 | `ttg/` | [TTG](https://github.com/TESSEorg/ttg) (PaRSEC backend) |
 | `reference/` | Non-tiled LAPACKE / PLASMA baseline |
 
-Only the directories present in your checkout are available; the runtimes are added to the repository one by one.
-
 ## Dependencies
 
 All runtimes are built with CMake (≥ 3.23) and C++20 and managed via [Spack](https://spack.io/). The tiled runtimes link against a *sequential* BLAS (parallelism is at the tile level); the `reference/` directory links against a *threaded* BLAS instead.
@@ -68,7 +66,9 @@ DISABLE_COMPUTATION=ON ./compile.sh
 Every runtime directory contains a `run.sh`, a ready-to-submit SLURM batch script (128 CPUs, exclusive node, 144-hour wall time):
 
 ```bash
-sbatch <runtime>/run.sh
+cd <runtime>
+mkdir -p logs   # SLURM does not create the log directory
+sbatch run.sh
 ```
 
 The binaries can also be started directly from the runtime directory (`./build/cholesky_<runtime>`). The thread count and pinning are set differently per runtime, so the exact commands are given in each runtime's README.
