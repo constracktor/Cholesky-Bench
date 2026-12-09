@@ -7,7 +7,8 @@
 | `async_future` | Fully asynchronous tasking with dataflow using `hpx::shared_future<vector>` |
 | `sync_future` | Manually synchronized tasking with dataflow using `hpx::shared_future<vector>` |
 | `loop_one` | Naive fork-join with dynamic schedule for trailing-update |
-| `loop_two` | Collapsed fork-join with dynamic schedule for trailing-update |
+| `loop_two` | Nested fork-join (parallel loop over rows, inner parallel loop over columns) with dynamic schedule for trailing-update |
+| `loop_flat` | Flat fork-join over the collapsed triangular (m, n) space with dynamic schedule for trailing-update |
 | `async_void` | Fully asynchronous tasking with dataflow using `hpx::shared_future<void>` |
 
 ## Dependencies
@@ -16,7 +17,7 @@ Common dependencies are listed in the [top-level README](../README.md#dependenci
 
 | Dependency | |
 |---|---|
-| HPX 1.11.0 + jemalloc | ✓ |
+| HPX 2.0.0 + jemalloc | ✓ (not yet in upstream Spack; `.github/spack/add-hpx-2.0.0.sh` adds the version to the local recipe) |
 
 ## Build
 
@@ -38,6 +39,11 @@ DISABLE_COMPUTATION=ON ./compile.sh
   --tiles_start=64 --tiles_stop=64
 ```
 
+| Argument | Default | Description |
+|----------|---------|-------------|
+| `--placement owner\|none` | `owner` | `owner`: tasks and tiles are scheduled on the worker that owns the tile (use with `--hpx:bind=compact`). `none`: plain `hpx::launch::async`, no placement. Applies to `async_future`, `sync_future` and `async_void`; the loop variants are never placed. With `none` the result file name gets a `noplace_` tag. |
+
 ```bash
-sbatch run.sh
+sbatch run.sh          # owner placement (default)
+sbatch run.sh none     # no placement
 ```
