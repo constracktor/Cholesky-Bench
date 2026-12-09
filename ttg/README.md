@@ -16,7 +16,8 @@ Common dependencies are listed in the [top-level README](../README.md#dependenci
 | Dependency | |
 |---|---|
 | TTG (PaRSEC backend) | ✓ |
-| Open MPI, Boost 1.86.0 (`+serialization`) | ✓ (loaded by `compile.sh`) |
+| Open MPI 5.0.5, Boost 1.86.0 (`+serialization`) | ✓ (loaded by `compile.sh`) |
+| hwloc | ✓ (provided by Open MPI) |
 
 ## Build
 

@@ -31,23 +31,46 @@ jobs:
         run: |
           spack compiler find
           spack external find
-          spack install --no-check-signature plasma ^openblas@0.3.28 threads=openmp
+          spack install --no-check-signature plasma@24.8.7 ^openblas@0.3.28 threads=openmp
+          spack install --no-check-signature openblas@0.3.28 threads=openmp ilp64=true
 
       - name: Push to binary cache
         run: |
           spack buildcache push --base-image ubuntu:24.04 --unsigned --update-index \
-            ci-buildcache plasma
+            ci-buildcache plasma openblas
 
-      - name: Configure, build and validate
+      - name: Configure, build and validate (PLASMA)
         working-directory: reference
         run: |
-          eval $(spack load --sh plasma ^openblas@0.3.28 threads=openmp)
+          eval $(spack load --sh plasma@24.8.7 ^openblas@0.3.28 threads=openmp)
           cmake -B build \
             -DCMAKE_BUILD_TYPE=Release \
             -DENABLE_VALIDATION=ON \
             -DENABLE_PLASMA=ON
           cmake --build build -j$(nproc)
           OMP_NUM_THREADS=2 ./build/cholesky_reference \
+            --size_start 64 --size_stop 128 --loop 1 \
+            2>stderr.txt | tee stdout.txt
+          cat stderr.txt
+          if grep -q "Validation warning" stderr.txt; then
+            echo "FAILED: residual exceeds tolerance"
+            exit 1
+          fi
+          if ! grep -q "\[validate\]" stdout.txt; then
+            echo "FAILED: no validation output found (ENABLE_VALIDATION may not have taken effect)"
+            exit 1
+          fi
+          echo "All residuals within tolerance."
+
+      - name: Configure, build and validate (ILP64 OpenBLAS, no PLASMA)
+        working-directory: reference
+        run: |
+          eval $(spack load --sh openblas@0.3.28 threads=openmp ilp64=true)
+          cmake -B build-ilp64 \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DENABLE_VALIDATION=ON
+          cmake --build build-ilp64 -j$(nproc)
+          OMP_NUM_THREADS=2 ./build-ilp64/cholesky_reference \
             --size_start 64 --size_stop 128 --loop 1 \
             2>stderr.txt | tee stdout.txt
           cat stderr.txt
