@@ -80,6 +80,10 @@ int main(int argc, char *argv[])
         {
             for (std::size_t l = 0; l < LOOP; l++)
             {
+                if (size < n_tiles || size % n_tiles != 0)
+                {
+                    continue;
+                }
                 // header for output file
                 std::string header = "threads;problem_size;tile_size;n_tiles";
                 // runtime config and values
