@@ -9,6 +9,7 @@
 #ifdef ENABLE_VALIDATION
 #include "validate.hpp"
 #endif
+#include <algorithm>
 #include <cctype>
 #include <cstdlib>
 #include <fstream>
@@ -36,12 +37,13 @@ struct Options
 
 [[noreturn]] void usage_and_exit(const char *prog, int code)
 {
-    std::cerr << "Usage: " << prog << " [options]\n"
-              << "  --loop=N          Number of repetitions (default 1)\n"
-              << "  --size_start=N    Start problem size (default 32)\n"
-              << "  --size_stop=N     Stop problem size (default 128)\n"
-              << "  --tiles_start=N   Start tiles per dimension (default 16)\n"
-              << "  --tiles_stop=N    Stop tiles per dimension (default 32)\n";
+    (code == 0 ? std::cout : std::cerr)
+        << "Usage: " << prog << " [options]\n"
+        << "  --loop=N          Number of repetitions (default 1)\n"
+        << "  --size_start=N    Start problem size (default 32)\n"
+        << "  --size_stop=N     Stop problem size (default 128)\n"
+        << "  --tiles_start=N   Start tiles per dimension (default 16)\n"
+        << "  --tiles_stop=N    Stop tiles per dimension (default 32)\n";
     std::exit(code);
 }
 
@@ -60,7 +62,7 @@ std::size_t parse_size(const std::string &key, const std::string &val, const cha
     }
     catch (const std::exception &)
     {
-        std::cerr << "Invalid value for " << key << ": '" << val << "'\n";
+        std::cerr << "Invalid value for --" << key << ": '" << val << "'\n";
         usage_and_exit(prog, 1);
     }
 }
@@ -68,6 +70,7 @@ std::size_t parse_size(const std::string &key, const std::string &val, const cha
 Options parse_args(int argc, char *argv[])
 {
     Options opt;
+    std::vector<std::string> seen;
     for (int i = 1; i < argc; ++i)
     {
         std::string arg = argv[i];
@@ -98,6 +101,12 @@ Options parse_args(int argc, char *argv[])
             }
             val = argv[++i];
         }
+        if (std::find(seen.begin(), seen.end(), key) != seen.end())
+        {
+            std::cerr << "Repeated option: --" << key << "\n";
+            usage_and_exit(argv[0], 1);
+        }
+        seen.push_back(key);
 
         if (key == "loop")
         {
@@ -150,6 +159,21 @@ int main(int argc, char *argv[])
     // The task modes start one std::async task per tile operation (one OS thread each with libstdc++); above this
     // many tiles they are skipped ("nan")
     constexpr std::size_t MAX_TASK_TILES = 128;
+
+    // nothing to run if no size in the range is divisible by a tile count in the range
+    bool any_combination = false;
+    for (std::size_t n_tiles = START_TILES; n_tiles <= STOP_TILES; n_tiles = n_tiles * STEP_TILES)
+    {
+        for (std::size_t size = START_SIZE; size <= STOP_SIZE; size = size * STEP_SIZE)
+        {
+            any_combination = any_combination || (size >= n_tiles && size % n_tiles == 0);
+        }
+    }
+    if (!any_combination)
+    {
+        std::cerr << "No problem size in the range is divisible by a tile count in the range" << std::endl;
+        return 1;
+    }
 
     // print and write results
     bool HEADER_FLAG = true;

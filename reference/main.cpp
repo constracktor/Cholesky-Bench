@@ -12,6 +12,7 @@
 #ifdef ENABLE_PLASMA
 #include <plasma.h>
 #endif
+#include <algorithm>
 #include <cctype>
 #include <cstddef>
 #include <cstdlib>
@@ -55,9 +56,15 @@ int main(int argc, char *argv[])
     std::size_t loop = 1;
     std::size_t size_start = 32, size_stop = 128;
 
+    std::vector<std::string> seen;
     for (int i = 1; i < argc; ++i)
     {
         std::string arg = argv[i];
+        if (arg == "-h" || arg == "--help")
+        {
+            std::cout << "Usage: " << argv[0] << " [--loop N] [--size_start N] [--size_stop N]\n";
+            return 0;
+        }
         if (arg.rfind("--", 0) != 0)
         {
             std::cerr << "Unexpected argument: '" << arg << "'" << std::endl;
@@ -80,6 +87,12 @@ int main(int argc, char *argv[])
             }
             val = argv[++i];
         }
+        if (std::find(seen.begin(), seen.end(), key) != seen.end())
+        {
+            std::cerr << "Repeated option: --" << key << std::endl;
+            return 1;
+        }
+        seen.push_back(key);
 
         if (key == "loop")
         {

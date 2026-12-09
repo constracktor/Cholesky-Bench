@@ -56,9 +56,17 @@ int main(int argc, char *argv[])
     bool modes_given = false;
     std::string only_modes;
 
+    std::vector<std::string> seen;
     for (int i = 1; i < argc; ++i)
     {
         std::string arg = argv[i];
+        if (arg == "-h" || arg == "--help")
+        {
+            std::cout
+                << "Usage: " << argv[0]
+                << " [--loop N] [--size_start N] [--size_stop N] [--tiles_start N] [--tiles_stop N] [--modes a,b]\n";
+            return 0;
+        }
         if (arg.rfind("--", 0) != 0)
         {
             std::cerr << "Unexpected argument: '" << arg << "'" << std::endl;
@@ -81,6 +89,12 @@ int main(int argc, char *argv[])
             }
             val = argv[++i];
         }
+        if (std::find(seen.begin(), seen.end(), key) != seen.end())
+        {
+            std::cerr << "Repeated option: --" << key << std::endl;
+            return 1;
+        }
+        seen.push_back(key);
 
         if (key == "loop")
         {
@@ -140,6 +154,21 @@ int main(int argc, char *argv[])
     const std::size_t START_TILES = tiles_start;
     const std::size_t STOP_TILES = tiles_stop;
     const std::size_t STEP_TILES = 2;
+
+    // nothing to run if no size in the range is divisible by a tile count in the range
+    bool any_combination = false;
+    for (std::size_t n_tiles = START_TILES; n_tiles <= STOP_TILES; n_tiles = n_tiles * STEP_TILES)
+    {
+        for (std::size_t size = START_SIZE; size <= STOP_SIZE; size = size * STEP_SIZE)
+        {
+            any_combination = any_combination || (size >= n_tiles && size % n_tiles == 0);
+        }
+    }
+    if (!any_combination)
+    {
+        std::cerr << "No problem size in the range is divisible by a tile count in the range" << std::endl;
+        return 1;
+    }
 
     // print and write results
     bool HEADER_FLAG = true;

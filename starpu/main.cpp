@@ -27,9 +27,11 @@ namespace
 // Returns nullptr if the option is absent.
 const char *find_arg(int argc, char **argv, const std::string &name)
 {
+    const char *found = nullptr;
     for (int i = 1; i < argc; ++i)
     {
         const std::string arg = argv[i];
+        const char *value = nullptr;
         if (arg == name)
         {
             if (i + 1 >= argc)
@@ -37,14 +39,23 @@ const char *find_arg(int argc, char **argv, const std::string &name)
                 std::cerr << "Missing value for " << name << std::endl;
                 std::exit(1);
             }
-            return argv[i + 1];
+            value = argv[i + 1];
         }
-        if (arg.size() > name.size() && arg.compare(0, name.size(), name) == 0 && arg[name.size()] == '=')
+        else if (arg.size() > name.size() && arg.compare(0, name.size(), name) == 0 && arg[name.size()] == '=')
         {
-            return argv[i] + name.size() + 1;
+            value = argv[i] + name.size() + 1;
+        }
+        if (value)
+        {
+            if (found)
+            {
+                std::cerr << "Repeated option " << name << std::endl;
+                std::exit(1);
+            }
+            found = value;
         }
     }
-    return nullptr;
+    return found;
 }
 
 std::size_t arg_value(int argc, char **argv, const std::string &name, std::size_t fallback, bool allow_zero = false)
@@ -78,6 +89,17 @@ int main(int argc, char *argv[])
 {
     ///////////////////////////////////////////////////////////////////////////
     // cmdline arguments
+    for (int i = 1; i < argc; ++i)
+    {
+        const std::string arg = argv[i];
+        if (arg == "-h" || arg == "--help")
+        {
+            std::cout << "Usage: " << argv[0]
+                      << " [--loop N] [--size_start N] [--size_stop N] [--tiles_start N] [--tiles_stop N] [--threads "
+                         "N] [--placement owner|none]\n";
+            return 0;
+        }
+    }
     const std::size_t LOOP = arg_value(argc, argv, "--loop", 1);
 
     const std::size_t START_SIZE = arg_value(argc, argv, "--size_start", 32);
@@ -127,6 +149,21 @@ int main(int argc, char *argv[])
     const std::size_t reported_threads = static_cast<std::size_t>(starpu_cpu_worker_get_count());
     std::cout << "[starpu] scheduler=" << starpu_sched_get_sched_policy()->policy_name
               << " workers=" << reported_threads << " placement=" << PLACEMENT << std::endl;
+
+    // nothing to run if no size in the range is divisible by a tile count in the range
+    bool any_combination = false;
+    for (std::size_t n_tiles = START_TILES; n_tiles <= STOP_TILES; n_tiles = n_tiles * STEP_TILES)
+    {
+        for (std::size_t size = START_SIZE; size <= STOP_SIZE; size = size * STEP_SIZE)
+        {
+            any_combination = any_combination || (size >= n_tiles && size % n_tiles == 0);
+        }
+    }
+    if (!any_combination)
+    {
+        std::cerr << "No problem size in the range is divisible by a tile count in the range" << std::endl;
+        return 1;
+    }
 
     // print and write results
     bool HEADER_FLAG = true;

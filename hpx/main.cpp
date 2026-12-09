@@ -54,10 +54,29 @@ int main(int argc, char *argv[])
         "size_stop", value<std::string>()->default_value("128"), "Stop problem size")(
         "tiles_start", value<std::string>()->default_value("16"), "Start tiles per dimension")(
         "tiles_stop", value<std::string>()->default_value("32"), "Stop tiles per dimension")(
-        "placement", value<std::string>()->default_value("owner"), "Task/tile placement: owner or none");
+        "placement", value<std::string>()->default_value("owner"), "Task/tile placement: owner or none")(
+        "help,h", "Print the options");
     variables_map vm;
-    store(parse_command_line(argc, argv, opts), vm);
-    notify(vm);
+    try
+    {
+        // no abbreviations: --lo must not match --loop
+        store(command_line_parser(argc, argv)
+                  .options(opts)
+                  .style(command_line_style::default_style & ~command_line_style::allow_guessing)
+                  .run(),
+              vm);
+        notify(vm);
+    }
+    catch (const std::exception &e)
+    {
+        std::cerr << "Invalid command line: " << e.what() << std::endl;
+        return 1;
+    }
+    if (vm.count("help"))
+    {
+        std::cout << opts << std::endl;
+        return 0;
+    }
     ///////////////////////////////////////////////////////////////////////////
     // configuration
     const std::size_t LOOP = parse_size("loop", vm["loop"].as<std::string>());
@@ -77,6 +96,21 @@ int main(int argc, char *argv[])
     const std::size_t START_TILES = parse_size("tiles_start", vm["tiles_start"].as<std::string>());
     const std::size_t STOP_TILES = parse_size("tiles_stop", vm["tiles_stop"].as<std::string>());
     const std::size_t STEP_TILES = 2;
+
+    // nothing to run if no size in the range is divisible by a tile count in the range
+    bool any_combination = false;
+    for (std::size_t n_tiles = START_TILES; n_tiles <= STOP_TILES; n_tiles = n_tiles * STEP_TILES)
+    {
+        for (std::size_t size = START_SIZE; size <= STOP_SIZE; size = size * STEP_SIZE)
+        {
+            any_combination = any_combination || (size >= n_tiles && size % n_tiles == 0);
+        }
+    }
+    if (!any_combination)
+    {
+        std::cerr << "No problem size in the range is divisible by a tile count in the range" << std::endl;
+        return 1;
+    }
 
     // print and write results
     bool HEADER_FLAG = true;
