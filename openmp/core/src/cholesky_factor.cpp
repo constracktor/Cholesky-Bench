@@ -7,27 +7,24 @@
 #include "cholesky_factor.hpp"
 
 #include "adapter_cblas_fp64.hpp"
+#include "tile_generation.hpp"
 #include <cmath>
 #include <cstddef>
 #include <iostream>
+#include <omp.h>
 
-// Trailing-update schedule:
-// libgomp through GCC 14.x rejects schedule(dynamic, ...) on a
-// non-rectangular collapsed loop nest.
-#ifdef ENABLE_DYNAMIC_SCHEDULE
-#define CHOL_OMP_FOR_TRAILING_COLLAPSE() _Pragma("omp for collapse(2) schedule(dynamic, 1)")
-#else
-#define CHOL_OMP_FOR_TRAILING_COLLAPSE() _Pragma("omp for collapse(2)")
-#endif
-
-namespace cpu
+namespace
 {
-
 // Robust integer square root for exact squares
 inline std::size_t isqrt_exact(std::size_t x)
 {
     return static_cast<std::size_t>(std::lround(std::sqrt(static_cast<double>(x))));
 }
+
+}  // namespace
+
+namespace cpu
+{
 
 void right_looking_cholesky_tiled(Variant variant, Tiled_vector_matrix &tiles)
 {
@@ -55,7 +52,12 @@ void right_looking_cholesky_tiled(Variant variant, Tiled_vector_matrix &tiles)
                         trsm(tiles[k * n_tiles + k], tiles[m * n_tiles + k], N, N, Blas_trans, Blas_right);
                     }
 
-                    CHOL_OMP_FOR_TRAILING_COLLAPSE()
+                    // libgomp through GCC 14.x rejects schedule(dynamic, ...) on a non-rectangular collapsed loop nest
+#ifdef ENABLE_DYNAMIC_SCHEDULE
+#pragma omp for collapse(2) schedule(dynamic, 1)
+#else
+#pragma omp for collapse(2)
+#endif
                     for (std::size_t m = k + 1; m < n_tiles; ++m)
                     {
                         for (std::size_t n = k + 1; n < m + 1; ++n)
@@ -101,9 +103,11 @@ void right_looking_cholesky_tiled(Variant variant, Tiled_vector_matrix &tiles)
                     }
 
                     // Dynamic scheduling due to triangular structure
+                    // Rows are handed out from the bottom: the longest rows (most GEMMs) start first
 #pragma omp for schedule(dynamic, 1)
-                    for (std::size_t m = k + 1; m < n_tiles; ++m)
+                    for (std::size_t mi = k + 1; mi < n_tiles; ++mi)
                     {
+                        const std::size_t m = n_tiles - 1 - (mi - k - 1);
                         // SYRK: A = A - B * B^T
                         syrk(tiles[m * n_tiles + m], tiles[m * n_tiles + k], N);
 
@@ -124,51 +128,55 @@ void right_looking_cholesky_tiled(Variant variant, Tiled_vector_matrix &tiles)
             }
             break;
         case Variant::task_naive:
+            // Tasks are generated in parallel by all threads (worksharing loops over rows with nowait),
+            // instead of by a single thread. The barriers replace the taskwaits and also execute pending tasks.
 #pragma omp parallel
             {
-#pragma omp single
+                for (std::size_t k = 0; k < n_tiles; ++k)
                 {
-                    for (std::size_t k = 0; k < n_tiles; ++k)
+                    // POTRF: Compute Cholesky factor L
+#pragma omp single
                     {
-                        // POTRF: Compute Cholesky factor L
                         potrf(tiles[k * n_tiles + k], N);
-
-                        for (std::size_t m = k + 1; m < n_tiles; ++m)
-                        {
-                            // TRSM:  Solve X * L^T = A
-#pragma omp task firstprivate(k, m)
-                            {
-                                trsm(tiles[k * n_tiles + k], tiles[m * n_tiles + k], N, N, Blas_trans, Blas_right);
-                            }
-                        }
-#pragma omp taskwait
-
-                        for (std::size_t m = k + 1; m < n_tiles; ++m)
-                        {
-                            // SYRK: A = A - B * B^T
-#pragma omp task firstprivate(k, m)
-                            {
-                                syrk(tiles[m * n_tiles + m], tiles[m * n_tiles + k], N);
-                            }
-
-                            for (std::size_t n = k + 1; n < m; ++n)
-                            {
-                                // GEMM: C = C - A * B^T
-#pragma omp task firstprivate(k, m, n)
-                                {
-                                    gemm(tiles[m * n_tiles + k],
-                                         tiles[n * n_tiles + k],
-                                         tiles[m * n_tiles + n],
-                                         N,
-                                         N,
-                                         N,
-                                         Blas_no_trans,
-                                         Blas_trans);
-                                }
-                            }
-                        }
-#pragma omp taskwait
                     }
+
+#pragma omp for schedule(static) nowait
+                    for (std::size_t m = k + 1; m < n_tiles; ++m)
+                    {
+                        // TRSM:  Solve X * L^T = A
+#pragma omp task firstprivate(k, m)
+                        {
+                            trsm(tiles[k * n_tiles + k], tiles[m * n_tiles + k], N, N, Blas_trans, Blas_right);
+                        }
+                    }
+#pragma omp barrier
+
+#pragma omp for schedule(dynamic, 1) nowait
+                    for (std::size_t m = k + 1; m < n_tiles; ++m)
+                    {
+                        // SYRK: A = A - B * B^T
+#pragma omp task firstprivate(k, m)
+                        {
+                            syrk(tiles[m * n_tiles + m], tiles[m * n_tiles + k], N);
+                        }
+
+                        for (std::size_t n = k + 1; n < m; ++n)
+                        {
+                            // GEMM: C = C - A * B^T
+#pragma omp task firstprivate(k, m, n)
+                            {
+                                gemm(tiles[m * n_tiles + k],
+                                     tiles[n * n_tiles + k],
+                                     tiles[m * n_tiles + n],
+                                     N,
+                                     N,
+                                     N,
+                                     Blas_no_trans,
+                                     Blas_trans);
+                            }
+                        }
+                    }
+#pragma omp barrier
                 }
             }
             break;
@@ -280,6 +288,127 @@ void right_looking_cholesky_tiled(Variant variant, Tiled_vector_matrix &tiles)
                                          N,
                                          Blas_no_trans,
                                          Blas_trans);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            break;
+        case Variant::task_domain:
+            {
+                // Like task_depend, but with one nested team per NUMA domain. Each team creates (and runs) only the
+                // tasks of its rows (row % n_domains == domain), so tasks run on the domain that holds their tiles.
+                // depend clauses do not work across teams: tiles of other domains are awaited through done flags
+                // (omp atomic). The creating thread spins, so each team needs >= 2 threads (see numa_domains).
+                std::vector<char> done(n_tiles * n_tiles);  // done[i * n_tiles + j]: tile (i, j) is final
+                const std::size_t n_threads = omp_get_max_threads();
+                const std::size_t n_domains = numa_domains(n_threads);
+                const std::size_t per_domain = n_threads / n_domains;
+                omp_set_max_active_levels(2);
+#pragma omp parallel num_threads(n_domains)
+                {
+                    const std::size_t domain = omp_get_thread_num();
+#pragma omp parallel num_threads(per_domain)
+                    {
+#pragma omp single
+                        {
+                            for (std::size_t k = 0; k < n_tiles; ++k)
+                            {
+                                std::vector<double> &tile_kk = tiles[k * n_tiles + k];
+                                if (k % n_domains == domain)
+                                {
+                                    // POTRF: Compute Cholesky factor L
+#pragma omp task depend(inout : tile_kk)
+                                    {
+                                        potrf(tiles[k * n_tiles + k], N);
+#pragma omp atomic write release
+                                        done[k * n_tiles + k] = 1;
+                                    }
+                                }
+                                else
+                                {
+                                    // Wait for the other domain's POTRF (libgomp ignores taskyield)
+                                    while (true)
+                                    {
+                                        char ready;
+#pragma omp atomic read acquire
+                                        ready = done[k * n_tiles + k];
+                                        if (ready)
+                                        {
+                                            break;
+                                        }
+#pragma omp taskyield
+                                    }
+                                }
+
+                                for (std::size_t m = k + 1; m < n_tiles; ++m)
+                                {
+                                    if (m % n_domains != domain)
+                                    {
+                                        continue;
+                                    }
+                                    std::vector<double> &tile_mk = tiles[m * n_tiles + k];
+                                    // TRSM:  Solve X * L^T = A
+#pragma omp task depend(in : tile_kk) depend(inout : tile_mk)
+                                    {
+                                        trsm(tiles[k * n_tiles + k],
+                                             tiles[m * n_tiles + k],
+                                             N,
+                                             N,
+                                             Blas_trans,
+                                             Blas_right);
+#pragma omp atomic write release
+                                        done[m * n_tiles + k] = 1;
+                                    }
+                                }
+
+                                for (std::size_t m = k + 1; m < n_tiles; ++m)
+                                {
+                                    if (m % n_domains != domain)
+                                    {
+                                        continue;
+                                    }
+                                    const std::vector<double> &tile_mk = tiles[m * n_tiles + k];
+                                    std::vector<double> &tile_mm = tiles[m * n_tiles + m];
+                                    // SYRK: A = A - B * B^T
+#pragma omp task depend(in : tile_mk) depend(inout : tile_mm)
+                                    {
+                                        syrk(tiles[m * n_tiles + m], tiles[m * n_tiles + k], N);
+                                    }
+
+                                    for (std::size_t n = k + 1; n < m; ++n)
+                                    {
+                                        if (n % n_domains != domain)
+                                        {
+                                            // Wait for the other domain's TRSM (see above)
+                                            while (true)
+                                            {
+                                                char ready;
+#pragma omp atomic read acquire
+                                                ready = done[n * n_tiles + k];
+                                                if (ready)
+                                                {
+                                                    break;
+                                                }
+#pragma omp taskyield
+                                            }
+                                        }
+                                        const std::vector<double> &tile_nk = tiles[n * n_tiles + k];
+                                        std::vector<double> &tile_mn = tiles[m * n_tiles + n];
+                                        // GEMM: C = C - A * B^T
+#pragma omp task depend(in : tile_mk, tile_nk) depend(inout : tile_mn)
+                                        {
+                                            gemm(tiles[m * n_tiles + k],
+                                                 tiles[n * n_tiles + k],
+                                                 tiles[m * n_tiles + n],
+                                                 N,
+                                                 N,
+                                                 N,
+                                                 Blas_no_trans,
+                                                 Blas_trans);
+                                        }
+                                    }
                                 }
                             }
                         }

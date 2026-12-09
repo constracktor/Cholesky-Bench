@@ -49,8 +49,9 @@ SCRIPT_DIR="$(pwd)"
 
 # OpenMP settings
 export OMP_NUM_THREADS=128
-export OMP_PROC_BIND=close
-export OMP_PLACES=cores
+# spread,close: outer level one thread per NUMA domain (task_domain), inner level close
+export OMP_PROC_BIND=spread,close
+export OMP_PLACES=numa_domains
 # Required for the task_prio variant (priority() is otherwise capped to 0).
 export OMP_MAX_TASK_PRIORITY=16
 
