@@ -49,6 +49,12 @@ for var in ENABLE_MKL ENABLE_VALIDATION DISABLE_COMPUTATION ENABLE_DYNAMIC_SCHED
   esac
 done
 
+if [[ "$ENABLE_VALIDATION" == "ON" && "$DISABLE_COMPUTATION" == "ON" ]]; then
+  echo "Error: ENABLE_VALIDATION and DISABLE_COMPUTATION are mutually exclusive:" >&2
+  echo "       residual validation needs a real factorization to check against." >&2
+  exit 1
+fi
+
 # ENABLE_DYNAMIC_SCHEDULE=ON with GCC will fail at compile time
 if [[ "$COMPILER" == "gcc" && "$ENABLE_DYNAMIC_SCHEDULE" == "ON" ]]; then
   echo "Error: ENABLE_DYNAMIC_SCHEDULE=ON is not supported with the gcc toolchain." >&2
