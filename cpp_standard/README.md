@@ -18,7 +18,7 @@ The tile matrix is also generated with `std::for_each(std::execution::par)`.
 
 ## Limits
 
-- **One OS thread per task.** libstdc++ starts a new thread for every `std::async(std::launch::async, ...)` call; there is no pool. The task modes therefore only run up to **128 tiles** per dimension (about 360,000 tasks); above that, or when the system refuses to create another thread (`std::system_error`), their column is `nan`.
+- **One OS thread per task.** libstdc++ starts a new thread for every `std::async(std::launch::async, ...)` call; there is no pool. The task modes therefore only run up to **128 tiles** per dimension (about 360,000 tasks); above that, or when the system refuses to create another thread or allocate more memory (`std::system_error`, `std::bad_alloc`), their column is `nan`. Because all tasks are launched up front and wait for their inputs, OS limits such as `vm.max_map_count` or `ulimit -u` can produce `nan` before 128 tiles.
 - **BLAS slots.** At most `std::thread::hardware_concurrency()` tasks run a BLAS call at the same time; the others wait for a free slot (`std::counting_semaphore`). OpenBLAS keeps only 2 x its build-time `NUM_THREADS` call buffers and corrupts memory when more threads call it at once.
 - **TBB is required.** libstdc++ implements `std::execution::par` on top of TBB and silently runs it *sequentially* when the TBB headers are not found (`_GLIBCXX_USE_TBB_PAR_BACKEND` is `__has_include(<tbb/tbb.h>)`). CMake therefore stops with an error if it cannot find TBB. The loop modes use the TBB worker threads, which follow the CPU affinity mask.
 - **Thread count column.** `threads` in the result file is `std::thread::hardware_concurrency()`, i.e. all hardware threads of the machine; it ignores CPU affinity masks (`taskset`, `srun --cpus-per-task`).
@@ -29,7 +29,7 @@ Common dependencies are listed in the [top-level README](../README.md#dependenci
 
 | Dependency | |
 |---|---|
-| TBB (oneTBB 2021.12.0) | required: backend of `std::execution::par` in libstdc++ |
+| TBB (oneTBB) | required: backend of `std::execution::par` in libstdc++ |
 
 ## Build
 

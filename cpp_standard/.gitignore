@@ -4,3 +4,5 @@ build/
 *.a
 logs/
 runtimes_*.txt
+stdout.txt
+stderr.txt

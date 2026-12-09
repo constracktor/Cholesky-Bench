@@ -13,6 +13,7 @@
 #include <cstdlib>
 #include <fstream>
 #include <iostream>
+#include <new>
 #include <stdexcept>
 #include <string>
 #include <system_error>
@@ -170,7 +171,7 @@ int main(int argc, char *argv[])
         {
             for (std::size_t l = 0; l < LOOP; l++)
             {
-                if (size < n_tiles)
+                if (size < n_tiles || size % n_tiles != 0)
                 {
                     continue;
                 }
@@ -221,6 +222,10 @@ int main(int argc, char *argv[])
 #endif
                     }
                     catch (const std::system_error &)
+                    {
+                        values += ";nan";
+                    }
+                    catch (const std::bad_alloc &)
                     {
                         values += ";nan";
                     }
