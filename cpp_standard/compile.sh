@@ -94,7 +94,7 @@ make -j
 cd ..
 
 # Example
-# ./build/cholesky_std \
+# ./build/cholesky_cpp_standard \
 # --loop=1 \
 # --size_start=2048 \
 # --size_stop=2048 \

@@ -152,7 +152,7 @@ int main(int argc, char *argv[])
 
     // print and write results
     bool HEADER_FLAG = true;
-    std::string runtime_file_path = "runtimes_std_cholesky_";
+    std::string runtime_file_path = "runtimes_cpp_standard_cholesky_";
     if (START_TILES != STOP_TILES)
     {
         runtime_file_path += std::string("tile_");

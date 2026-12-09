@@ -40,7 +40,7 @@ Common dependencies are listed in the [top-level README](../README.md#dependenci
 ## Run
 
 ```bash
-./build/cholesky_std \
+./build/cholesky_cpp_standard \
   --loop=1 --size_start=1024 --size_stop=65536 \
   --tiles_start=64 --tiles_stop=64
 ```
