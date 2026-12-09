@@ -53,7 +53,7 @@ jobs:
         fi
 
     - name: Check runtime consistency
-      if: success() || steps.clangformat.conclusion == 'failure'
+      if: ${{ !cancelled() }}
       run: ./scripts/check_consistency.sh
 
     - name: Upload Patch

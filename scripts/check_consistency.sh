@@ -18,7 +18,11 @@ check() { # description, command...
 }
 
 for r in $ALL; do
-  [ -d "$r" ] || continue
+  if [ ! -d "$r" ]; then
+    echo "FAIL: directory $r is missing"
+    fail=1
+    continue
+  fi
   # build and run scripts
   check "$r/run.sh: SBATCH resources" \
     bash -c "grep -q -- '--nodes=1' $r/run.sh && grep -q -- '--ntasks=1' $r/run.sh && grep -q -- '--cpus-per-task=128' $r/run.sh && grep -q -- '--time=144:00:00' $r/run.sh && grep -q -- '--exclusive' $r/run.sh"
@@ -37,14 +41,15 @@ for r in $ALL; do
   check "$r/main.cpp: result header" grep -q 'threads;problem_size;tile_size;n_tiles' "$r/main.cpp"
   check "$r/main.cpp: size and tile ranges double each step" grep -q 'STEP_SIZE = 2' "$r/main.cpp"
   check "$r/main.cpp: validation tolerance 1e-10" grep -q 'residual_tol = 1e-10' "$r/main.cpp"
-  check "$r/main.cpp: defaults 32/128 sizes" \
-    bash -c "grep -q '32' $r/main.cpp && grep -q '128' $r/main.cpp"
+  check "$r/main.cpp: default --loop 1" grep -Eq 'loop\b[^;]*\b1\b' "$r/main.cpp"
+  check "$r/main.cpp: default --size_start 32" grep -Eq 'size_start\b[^;]*\b32\b' "$r/main.cpp"
+  check "$r/main.cpp: default --size_stop 128" grep -Eq 'size_stop\b[^;]*\b128\b' "$r/main.cpp"
   check "$r/README.md exists" test -f "$r/README.md"
   check "CI workflow for $r" test -f ".github/workflows/ci-$r.yml"
 done
 
 for r in $TILED; do
-  [ -d "$r" ] || continue
+  [ -d "$r" ] || continue  # reported above
   check "$r/compile.sh: DISABLE_COMPUTATION" grep -q 'DISABLE_COMPUTATION' "$r/compile.sh"
   check "$r/compile.sh: validation and disabled computation are exclusive" \
     grep -q '"\$ENABLE_VALIDATION" == "ON" && "\$DISABLE_COMPUTATION" == "ON"' "$r/compile.sh"
@@ -52,8 +57,9 @@ for r in $TILED; do
     grep -q 'ENABLE_VALIDATION AND DISABLE_COMPUTATION' "$r/CMakeLists.txt"
   check "$r/main.cpp: skips sizes not divisible by the tile count" \
     grep -q 'size % n_tiles != 0' "$r/main.cpp"
-  check "$r/main.cpp: size and tile defaults 16/32" \
-    bash -c "grep -q '16' $r/main.cpp && grep -q 'STEP_TILES = 2' $r/main.cpp"
+  check "$r/main.cpp: default --tiles_start 16" grep -Eq 'tiles_start\b[^;]*\b16\b' "$r/main.cpp"
+  check "$r/main.cpp: default --tiles_stop 32" grep -Eq 'tiles_stop\b[^;]*\b32\b' "$r/main.cpp"
+  check "$r/main.cpp: tile counts double each step" grep -q 'STEP_TILES = 2' "$r/main.cpp"
 done
 
 if [ "$fail" -eq 0 ]; then

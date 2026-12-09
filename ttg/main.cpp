@@ -34,7 +34,7 @@ std::size_t physical_core_count()
     return (cores > 0) ? static_cast<std::size_t>(cores) : 1;
 }
 
-// Minimal command-line lookup accepting both "--name value" and "--name=value" (TTG has no program_options).
+// Minimal command-line lookup accepting both "--name value" and "--name=value".
 // Returns nullptr if the option is absent.
 const char *find_arg(int argc, char **argv, const std::string &name)
 {
@@ -43,7 +43,12 @@ const char *find_arg(int argc, char **argv, const std::string &name)
         const std::string arg = argv[i];
         if (arg == name)
         {
-            return (i + 1 < argc) ? argv[i + 1] : nullptr;
+            if (i + 1 >= argc)
+            {
+                std::cerr << "Missing value for " << name << std::endl;
+                std::exit(1);
+            }
+            return argv[i + 1];
         }
         if (arg.size() > name.size() && arg.compare(0, name.size(), name) == 0 && arg[name.size()] == '=')
         {
