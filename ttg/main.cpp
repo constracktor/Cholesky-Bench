@@ -70,7 +70,8 @@ std::size_t arg_value(int argc, char **argv, const std::string &name, std::size_
     {
         std::size_t pos = 0;
         auto result = static_cast<std::size_t>(std::stoull(text, &pos));
-        if ((result == 0 && !allow_zero) || pos != text.size() || !std::isdigit(static_cast<unsigned char>(text[0])))
+        if ((result == 0 && !allow_zero) || result > (std::size_t(1) << 40) || pos != text.size()
+            || !std::isdigit(static_cast<unsigned char>(text[0])))
         {
             throw std::invalid_argument("not a valid integer");
         }
@@ -119,7 +120,8 @@ int main(int argc, char *argv[])
             ttg_argv.push_back(argv[i]);
         }
     }
-    int ttg_argc = static_cast<int>(ttg_argv.size());
+    ttg_argv.push_back(nullptr);  // PaRSEC and MPI walk argv until they find a null pointer
+    int ttg_argc = static_cast<int>(ttg_argv.size()) - 1;
 
     // Bind PaRSEC's worker threads to physical cores (PaRSEC requires opt-in; an explicit setting wins).
     setenv("PARSEC_MCA_bind_threads", "1", 0);

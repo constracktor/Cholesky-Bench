@@ -59,7 +59,8 @@ std::size_t arg_value(int argc, char **argv, const std::string &name, std::size_
     {
         std::size_t pos = 0;
         auto result = static_cast<std::size_t>(std::stoull(text, &pos));
-        if ((result == 0 && !allow_zero) || pos != text.size() || !std::isdigit(static_cast<unsigned char>(text[0])))
+        if ((result == 0 && !allow_zero) || result > (std::size_t(1) << 40) || pos != text.size()
+            || !std::isdigit(static_cast<unsigned char>(text[0])))
         {
             throw std::invalid_argument("not a valid integer");
         }

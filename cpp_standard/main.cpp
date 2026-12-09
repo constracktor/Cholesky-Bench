@@ -51,7 +51,8 @@ std::size_t parse_size(const std::string &key, const std::string &val, const cha
     {
         std::size_t pos = 0;
         auto value = static_cast<std::size_t>(std::stoull(val, &pos));
-        if (value == 0 || pos != val.size() || !std::isdigit(static_cast<unsigned char>(val[0])))
+        if (value == 0 || value > (std::size_t(1) << 40) || pos != val.size()
+            || !std::isdigit(static_cast<unsigned char>(val[0])))
         {
             throw std::invalid_argument("zero");
         }
