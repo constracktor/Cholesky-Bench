@@ -22,7 +22,7 @@ Common dependencies are listed in the [top-level README](../README.md#dependenci
 
 | Dependency | |
 |---|---|
-| TBB (oneTBB) | required: backend of `std::execution::par` in libstdc++ |
+| TBB (oneTBB) 2021.12.0 | required: backend of `std::execution::par` in libstdc++ |
 
 ## Build
 
