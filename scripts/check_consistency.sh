@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# Checks that all runtime directories follow the conventions of the root README.
+# Run from anywhere: ./scripts/check_consistency.sh
+set -u
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+
+TILED="openmp hpx cpp_standard starpu ttg"
+ALL="$TILED reference"
+fail=0
+
+check() { # description, command...
+  local desc="$1"
+  shift
+  if ! "$@" >/dev/null 2>&1; then
+    echo "FAIL: $desc"
+    fail=1
+  fi
+}
+
+for r in $ALL; do
+  [ -d "$r" ] || continue
+  # build and run scripts
+  check "$r/run.sh: SBATCH resources" \
+    bash -c "grep -q -- '--nodes=1' $r/run.sh && grep -q -- '--ntasks=1' $r/run.sh && grep -q -- '--cpus-per-task=128' $r/run.sh && grep -q -- '--time=144:00:00' $r/run.sh && grep -q -- '--exclusive' $r/run.sh"
+  check "$r/run.sh: job name and logs use 'cholesky_$r'" \
+    bash -c "grep -q -- '--job-name=cholesky_$r\$' $r/run.sh && grep -q -- 'logs/cholesky_${r}_%j.out' $r/run.sh && grep -q -- 'logs/cholesky_${r}_%j.err' $r/run.sh"
+  check "$r/run.sh: starts build/cholesky_$r" grep -q "build/cholesky_$r" "$r/run.sh"
+  check "$r/CMakeLists.txt: CMake 3.23 and C++20" \
+    bash -c "grep -q 'cmake_minimum_required(VERSION 3.23)' $r/CMakeLists.txt && grep -q 'CMAKE_CXX_STANDARD 20' $r/CMakeLists.txt"
+  check "$r/CMakeLists.txt: executable cholesky_$r" grep -q "add_executable(cholesky_$r " "$r/CMakeLists.txt"
+  check "$r/compile.sh: Release build, GCC 14.2.0, OpenBLAS 0.3.28" \
+    bash -c "grep -q 'CMAKE_BUILD_TYPE=Release' $r/compile.sh && grep -q 'gcc@14.2.0' $r/compile.sh && grep -q 'openblas@0.3.28' $r/compile.sh"
+  check "$r/compile.sh: ENABLE_MKL and ENABLE_VALIDATION" \
+    bash -c "grep -q 'ENABLE_MKL' $r/compile.sh && grep -q 'ENABLE_VALIDATION' $r/compile.sh"
+  # driver
+  check "$r/main.cpp: result file runtimes_${r}_cholesky_" grep -q "runtimes_${r}_cholesky_" "$r/main.cpp"
+  check "$r/main.cpp: result header" grep -q 'threads;problem_size;tile_size;n_tiles' "$r/main.cpp"
+  check "$r/main.cpp: size and tile ranges double each step" grep -q 'STEP_SIZE = 2' "$r/main.cpp"
+  check "$r/main.cpp: validation tolerance 1e-10" grep -q 'residual_tol = 1e-10' "$r/main.cpp"
+  check "$r/main.cpp: defaults 32/128 sizes" \
+    bash -c "grep -q '32' $r/main.cpp && grep -q '128' $r/main.cpp"
+  check "$r/README.md exists" test -f "$r/README.md"
+  check "CI workflow for $r" test -f ".github/workflows/ci-$r.yml"
+done
+
+for r in $TILED; do
+  [ -d "$r" ] || continue
+  check "$r/compile.sh: DISABLE_COMPUTATION" grep -q 'DISABLE_COMPUTATION' "$r/compile.sh"
+  check "$r/compile.sh: validation and disabled computation are exclusive" \
+    grep -q '"\$ENABLE_VALIDATION" == "ON" && "\$DISABLE_COMPUTATION" == "ON"' "$r/compile.sh"
+  check "$r/CMakeLists.txt: validation and disabled computation are exclusive" \
+    grep -q 'ENABLE_VALIDATION AND DISABLE_COMPUTATION' "$r/CMakeLists.txt"
+  check "$r/main.cpp: skips sizes not divisible by the tile count" \
+    grep -q 'size % n_tiles != 0' "$r/main.cpp"
+  check "$r/main.cpp: size and tile defaults 16/32" \
+    bash -c "grep -q '16' $r/main.cpp && grep -q 'STEP_TILES = 2' $r/main.cpp"
+done
+
+if [ "$fail" -eq 0 ]; then
+  echo "All consistency checks passed."
+else
+  exit 1
+fi
