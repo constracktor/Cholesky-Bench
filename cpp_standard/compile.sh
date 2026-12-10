@@ -59,7 +59,7 @@ if command -v spack &>/dev/null; then
     export CC=gcc
     export CXX=g++
     spack load openblas@0.3.28%gcc@14.2.0 threads=none
-    spack load intel-tbb%gcc@14.2.0
+    spack load intel-tbb@2021.12.0%gcc@14.2.0
 
   elif [[ "$HOSTNAME" == "nasrin0" || "$HOSTNAME" == "nasrin1" ]]; then
     module load gcc/14.2.0
@@ -94,7 +94,7 @@ make -j
 cd ..
 
 # Example
-# ./build/cholesky_std \
+# ./build/cholesky_cpp_standard \
 # --loop=1 \
 # --size_start=2048 \
 # --size_stop=2048 \

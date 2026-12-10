@@ -17,8 +17,6 @@ Each runtime lives in its own directory and is a standalone CMake project. Its `
 | `ttg/` | [TTG](https://github.com/TESSEorg/ttg) (PaRSEC backend) |
 | `reference/` | Non-tiled LAPACKE / PLASMA baseline |
 
-Only the directories present in your checkout are available; the runtimes are added to the repository one by one.
-
 ## Dependencies
 
 All runtimes are built with CMake (≥ 3.23) and C++20 and managed via [Spack](https://spack.io/). The tiled runtimes link against a *sequential* BLAS (parallelism is at the tile level); the `reference/` directory links against a *threaded* BLAS instead.
@@ -68,7 +66,9 @@ DISABLE_COMPUTATION=ON ./compile.sh
 Every runtime directory contains a `run.sh`, a ready-to-submit SLURM batch script (128 CPUs, exclusive node, 144-hour wall time):
 
 ```bash
-sbatch <runtime>/run.sh
+cd <runtime>
+mkdir -p logs   # SLURM does not create the log directory
+sbatch run.sh
 ```
 
 The binaries can also be started directly from the runtime directory (`./build/cholesky_<runtime>`). The thread count and pinning are set differently per runtime, so the exact commands are given in each runtime's README.
@@ -77,9 +77,11 @@ The binaries can also be started directly from the runtime directory (`./build/c
 
 | Argument | Default | Description |
 |----------|---------|-------------|
-| `--loop` / `--loop=` | 1 | Number of timed repetitions per configuration |
+| `--loop` | 1 | Number of timed repetitions per configuration |
 | `--size_start` / `--size_stop` | 32 / 128 | Problem size range (doubled each step) |
 | `--tiles_start` / `--tiles_stop` | 16 / 32 | Tile count range (doubled each step). Accepted but ignored by the `reference/` binary, which has no tiling axis. |
+
+Every option is written either `--name value` or `--name=value`. The loop, size and tile values must be positive integers; invalid values, missing values and repeated options stop the program with an error, and so do unknown options (except in `starpu/` and `ttg/`, which ignore options they do not know). `-h`/`--help` prints the options. The tiled runtimes skip combinations where the problem size is not divisible by the tile count and stop with an error if no combination is left.
 
 ## Output
 
@@ -89,7 +91,7 @@ Results are appended to a text file in the working directory:
 runtimes_<runtime>_cholesky_<suffix>.txt
 ```
 
-The suffix encodes which dimension is swept: `tile_` if tiles vary, `size_` if size varies, followed by the loop count. The file uses `;`-separated columns: `threads;problem_size;tile_size;n_tiles` followed by one runtime column per mode.
+The suffix encodes which dimension is swept: `tile_` if tiles vary, `size_` if size varies, followed by the loop count. The file uses `;`-separated columns: `threads;problem_size;tile_size;n_tiles` followed by one runtime column per mode. `threads` is the number of worker threads the runtime uses; `cpp_standard/` reports `std::thread::hardware_concurrency()`, because the standard library cannot query the CPU affinity mask.
 
 The `reference/` binary reports a `lapacke` column plus a `plasma` column when built with `ENABLE_PLASMA=ON`, with `tile_size = problem_size` and `n_tiles = 1`, so its runtime files merge cleanly with the tiled benchmarks on the `problem_size` key.
 
@@ -108,6 +110,8 @@ Each runtime directory is its own standalone CMake project with its own dependen
 ## Contributing
 
 We would be happy to expand Cholesky-Bench to additional asynchronous many-task (AMT) runtimes. If you would like to add an implementation, feel free to open a pull request.
+
+A new runtime directory `<runtime>/` follows the conventions in this README: binary `cholesky_<runtime>`, result files `runtimes_<runtime>_cholesky_*.txt`, the common command-line arguments, the build options, `compile.sh` and `run.sh`, and a CI workflow of its own, plus a `README.md` with the sections Variants, Dependencies, Build and Run (in this order; runtime-specific notes go after Run). `scripts/check_consistency.sh` checks these conventions and runs in CI; add the new directory to its lists.
 
 ## How to cite
 

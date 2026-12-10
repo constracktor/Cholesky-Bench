@@ -35,19 +35,19 @@ jobs:
           # TTG v1.0.0 requires its own internal PaRSEC fork (devreal/parsec-1),
           # so we do NOT install spack parsec — TTG fetches and builds it itself.
           # openmpi and boost are provided so PaRSEC/MADNESS do not fetch them.
-          spack install --no-check-signature openmpi
+          spack install --no-check-signature openmpi@5.0.5
           spack install --no-check-signature boost@1.86.0 +serialization
           spack install --no-check-signature openblas@0.3.28 threads=none
 
       - name: Push to binary cache
         run: |
           spack buildcache push --base-image ubuntu:24.04 --unsigned --update-index \
-            ci-buildcache openmpi boost+serialization openblas
+            ci-buildcache openmpi@5.0.5 os=ubuntu24.04 boost@1.86.0+serialization os=ubuntu24.04 openblas@0.3.28 threads=none os=ubuntu24.04
 
       - name: Configure, build and validate
         working-directory: ttg
         run: |
-          eval $(spack load --sh openmpi boost@1.86.0+serialization openblas@0.3.28 threads=none)
+          eval $(spack load --sh openmpi@5.0.5 boost@1.86.0+serialization openblas@0.3.28 threads=none)
           cmake -B build \
             -DCMAKE_BUILD_TYPE=Release \
             -DENABLE_VALIDATION=ON \

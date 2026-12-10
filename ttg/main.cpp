@@ -11,10 +11,13 @@
 #endif
 
 #include <algorithm>
+#include <cctype>
 #include <cstdlib>
+#include <exception>
 #include <fstream>
 #include <hwloc.h>
 #include <iostream>
+#include <stdexcept>
 #include <string>
 #include <ttg.h>
 #include <vector>
@@ -31,17 +34,65 @@ std::size_t physical_core_count()
     return (cores > 0) ? static_cast<std::size_t>(cores) : 1;
 }
 
-// Minimal "--name value" command-line lookup (TTG has no program_options).
-std::size_t arg_value(int argc, char **argv, const std::string &name, std::size_t fallback)
+// Minimal command-line lookup accepting both "--name value" and "--name=value".
+// Returns nullptr if the option is absent.
+const char *find_arg(int argc, char **argv, const std::string &name)
 {
-    for (int i = 1; i + 1 < argc; ++i)
+    const char *found = nullptr;
+    for (int i = 1; i < argc; ++i)
     {
-        if (name == argv[i])
+        const std::string arg = argv[i];
+        const char *value = nullptr;
+        if (arg == name)
         {
-            return static_cast<std::size_t>(std::strtoull(argv[i + 1], nullptr, 10));
+            if (i + 1 >= argc)
+            {
+                std::cerr << "Missing value for " << name << std::endl;
+                std::exit(1);
+            }
+            value = argv[i + 1];
+        }
+        else if (arg.size() > name.size() && arg.compare(0, name.size(), name) == 0 && arg[name.size()] == '=')
+        {
+            value = argv[i] + name.size() + 1;
+        }
+        if (value)
+        {
+            if (found)
+            {
+                std::cerr << "Repeated option " << name << std::endl;
+                std::exit(1);
+            }
+            found = value;
         }
     }
-    return fallback;
+    return found;
+}
+
+std::size_t arg_value(int argc, char **argv, const std::string &name, std::size_t fallback, bool allow_zero = false)
+{
+    const char *value = find_arg(argc, argv, name);
+    if (!value)
+    {
+        return fallback;
+    }
+    const std::string text = value;
+    try
+    {
+        std::size_t pos = 0;
+        auto result = static_cast<std::size_t>(std::stoull(text, &pos));
+        if ((result == 0 && !allow_zero) || result > (std::size_t(1) << 40) || pos != text.size()
+            || !std::isdigit(static_cast<unsigned char>(text[0])))
+        {
+            throw std::invalid_argument("not a valid integer");
+        }
+        return result;
+    }
+    catch (const std::exception &)
+    {
+        std::cerr << "Invalid value for " << name << ": '" << text << "'" << std::endl;
+        std::exit(1);
+    }
 }
 }  // namespace
 
@@ -49,6 +100,17 @@ int main(int argc, char *argv[])
 {
     ///////////////////////////////////////////////////////////////////////////
     // cmdline arguments
+    for (int i = 1; i < argc; ++i)
+    {
+        const std::string arg = argv[i];
+        if (arg == "-h" || arg == "--help")
+        {
+            std::cout
+                << "Usage: " << argv[0]
+                << " [--loop N] [--size_start N] [--size_stop N] [--tiles_start N] [--tiles_stop N] [--threads N]\n";
+            return 0;
+        }
+    }
     const std::size_t LOOP = arg_value(argc, argv, "--loop", 1);
 
     const std::size_t START_SIZE = arg_value(argc, argv, "--size_start", 32);
@@ -59,7 +121,7 @@ int main(int argc, char *argv[])
     const std::size_t STOP_TILES = arg_value(argc, argv, "--tiles_stop", 32);
     const std::size_t STEP_TILES = 2;
 
-    const std::size_t nthreads = arg_value(argc, argv, "--threads", 0);  // 0: let the runtime decide
+    const std::size_t nthreads = arg_value(argc, argv, "--threads", 0, true);  // 0: let the runtime decide
 
     // Pass all other args to TTG's parser.
     static const std::vector<std::string> own_args = { "--threads",   "--loop",        "--size_start",
@@ -67,16 +129,36 @@ int main(int argc, char *argv[])
     std::vector<char *> ttg_argv = { argv[0] };
     for (int i = 1; i < argc; ++i)
     {
-        if (std::find(own_args.begin(), own_args.end(), argv[i]) != own_args.end())
+        const std::string name = std::string(argv[i]).substr(0, std::string(argv[i]).find('='));
+        if (std::find(own_args.begin(), own_args.end(), name) != own_args.end())
         {
-            ++i;  // skip the value
+            if (name == argv[i])
+            {
+                ++i;  // skip the value
+            }
         }
         else
         {
             ttg_argv.push_back(argv[i]);
         }
     }
-    int ttg_argc = static_cast<int>(ttg_argv.size());
+    ttg_argv.push_back(nullptr);  // PaRSEC and MPI walk argv until they find a null pointer
+    int ttg_argc = static_cast<int>(ttg_argv.size()) - 1;
+
+    // nothing to run if no size in the range is divisible by a tile count in the range
+    bool any_combination = false;
+    for (std::size_t n_tiles = START_TILES; n_tiles <= STOP_TILES; n_tiles = n_tiles * STEP_TILES)
+    {
+        for (std::size_t size = START_SIZE; size <= STOP_SIZE; size = size * STEP_SIZE)
+        {
+            any_combination = any_combination || (size >= n_tiles && size % n_tiles == 0);
+        }
+    }
+    if (!any_combination)
+    {
+        std::cerr << "No problem size in the range is divisible by a tile count in the range" << std::endl;
+        return 1;
+    }
 
     // Bind PaRSEC's worker threads to physical cores (PaRSEC requires opt-in; an explicit setting wins).
     setenv("PARSEC_MCA_bind_threads", "1", 0);
@@ -110,6 +192,10 @@ int main(int argc, char *argv[])
         {
             for (std::size_t l = 0; l < LOOP; l++)
             {
+                if (size < n_tiles || size % n_tiles != 0)
+                {
+                    continue;
+                }
                 // header for output file
                 std::string header = "threads;problem_size;tile_size;n_tiles";
                 // runtime config and values

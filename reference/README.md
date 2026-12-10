@@ -17,7 +17,8 @@ Common dependencies are listed in the [top-level README](../README.md#dependenci
 
 | Dependency | |
 |---|---|
-| PLASMA 24.8.7 | optional (`ENABLE_PLASMA=ON`) |
+| PLASMA 24.8.7 | optional (`ENABLE_PLASMA=ON`; built against a non-ILP64 OpenBLAS) |
+| OpenBLAS `ilp64=true` | loaded by `compile.sh` when PLASMA is not requested |
 
 ## Build
 
@@ -51,8 +52,10 @@ OMP_NUM_THREADS=128 OMP_PROC_BIND=close OMP_PLACES=cores \
   --loop 1 --size_start 1024 --size_stop 65536
 ```
 
+The thread count is set with `OMP_NUM_THREADS` (threaded BLAS / PLASMA). `--tiles_start` and `--tiles_stop` are accepted and ignored. No runtime-specific arguments.
+
 ```bash
-sbatch run.sh   # defaults to N=65280 (see PLASMA boundary note)
+sbatch run.sh   # sweeps N=1024..65536 (see PLASMA boundary note)
 ```
 
 ## PLASMA descriptor int32 overflow

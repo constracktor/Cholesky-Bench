@@ -25,19 +25,18 @@ Common dependencies are listed in the [top-level README](../README.md#dependenci
 ./compile.sh   # always gcc
 ```
 
-```bash
-# Measure pure scheduling overhead
-DISABLE_COMPUTATION=ON ./compile.sh
-```
+No runtime-specific build options; the common ones are in the [top-level README](../README.md#cmake-options).
 
 ## Run
 
 ```bash
 ./build/cholesky_hpx \
   --hpx:threads=128 \
-  --loop=1 --size_start=1024 --size_stop=65536 \
-  --tiles_start=64 --tiles_stop=64
+  --loop 1 --size_start 1024 --size_stop 65536 \
+  --tiles_start 64 --tiles_stop 64
 ```
+
+The thread count is set with `--hpx:threads`.
 
 | Argument | Default | Description |
 |----------|---------|-------------|

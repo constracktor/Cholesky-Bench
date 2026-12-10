@@ -72,7 +72,7 @@ if command -v spack &>/dev/null; then
       spack load openblas@0.3.28%gcc@14.2.0 threads=openmp ilp64=true
     fi
     if [[ "$ENABLE_PLASMA" == "ON" ]]; then
-      spack load plasma%gcc@14.2.0 ^openblas@0.3.28%gcc@14.2.0 threads=openmp
+      spack load plasma@24.8.7%gcc@14.2.0 ^openblas@0.3.28%gcc@14.2.0 threads=openmp
     fi
 
   elif [[ "$HOSTNAME" == "nasrin0" || "$HOSTNAME" == "nasrin1" ]]; then
@@ -83,7 +83,7 @@ if command -v spack &>/dev/null; then
       spack load openblas@0.3.28%gcc@14.2.0 arch=linux-almalinux9-zen3 threads=openmp ilp64=true
     fi
     if [[ "$ENABLE_PLASMA" == "ON" ]]; then
-      spack load plasma%gcc@14.2.0 arch=linux-almalinux9-zen3 openblas@0.3.28%gcc@14.2.0 threads=openmp
+      spack load plasma@24.8.7%gcc@14.2.0 arch=linux-almalinux9-zen3 openblas@0.3.28%gcc@14.2.0 threads=openmp
     fi
 
   else

@@ -16,13 +16,16 @@ Common dependencies are listed in the [top-level README](../README.md#dependenci
 | Dependency | |
 |---|---|
 | TTG (PaRSEC backend) | ✓ |
-| Open MPI, Boost 1.86.0 (`+serialization`) | ✓ (loaded by `compile.sh`) |
+| Open MPI 5.0.5, Boost 1.86.0 (`+serialization`) | ✓ (loaded by `compile.sh`) |
+| hwloc | ✓ (provided by Open MPI) |
 
 ## Build
 
 ```bash
 ./compile.sh   # always gcc
 ```
+
+No runtime-specific build options; the common ones are in the [top-level README](../README.md#cmake-options).
 
 ## Run
 
@@ -32,6 +35,12 @@ Common dependencies are listed in the [top-level README](../README.md#dependenci
   --loop 1 --size_start 1024 --size_stop 65536 \
   --tiles_start 64 --tiles_stop 64
 ```
+
+The thread count is set with `--threads`.
+
+| Argument | Default | Description |
+|----------|---------|-------------|
+| `--threads N` | all physical cores | Number of PaRSEC worker threads. Other arguments are passed on to TTG/PaRSEC. |
 
 ```bash
 sbatch run.sh

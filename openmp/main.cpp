@@ -9,11 +9,40 @@
 #ifdef ENABLE_VALIDATION
 #include "validate.hpp"
 #endif
+#include <algorithm>
+#include <cctype>
+#include <cstdlib>
+#include <exception>
 #include <fstream>
 #include <iostream>
 #include <omp.h>
+#include <stdexcept>
 #include <string>
 #include <vector>
+
+namespace
+{
+// Positive integer, whole string; anything else ends the program.
+std::size_t parse_size(const std::string &key, const std::string &val)
+{
+    try
+    {
+        std::size_t pos = 0;
+        auto value = static_cast<std::size_t>(std::stoull(val, &pos));
+        if (value == 0 || value > (std::size_t(1) << 40) || pos != val.size()
+            || !std::isdigit(static_cast<unsigned char>(val[0])))
+        {
+            throw std::invalid_argument("not a positive integer");
+        }
+        return value;
+    }
+    catch (const std::exception &)
+    {
+        std::cerr << "Invalid value for --" << key << ": '" << val << "'" << std::endl;
+        std::exit(1);
+    }
+}
+}  // namespace
 
 int main(int argc, char *argv[])
 {
@@ -22,34 +51,96 @@ int main(int argc, char *argv[])
     std::size_t loop = 1;
     std::size_t size_start = 32, size_stop = 128;
     std::size_t tiles_start = 16, tiles_stop = 32;
+    const std::vector<std::string> modes = { "for_collapse", "for_naive", "task_naive",
+                                             "task_depend",  "task_prio", "task_domain" };
+    bool modes_given = false;
     std::string only_modes;
 
+    std::vector<std::string> seen;
     for (int i = 1; i < argc; ++i)
     {
         std::string arg = argv[i];
-        if (arg == "--loop" && i + 1 < argc)
+        if (arg == "-h" || arg == "--help")
         {
-            loop = std::stoul(argv[++i]);
+            std::cout
+                << "Usage: " << argv[0]
+                << " [--loop N] [--size_start N] [--size_stop N] [--tiles_start N] [--tiles_stop N] [--modes a,b]\n";
+            return 0;
         }
-        else if (arg == "--size_start" && i + 1 < argc)
+        if (arg.rfind("--", 0) != 0)
         {
-            size_start = std::stoul(argv[++i]);
+            std::cerr << "Unexpected argument: '" << arg << "'" << std::endl;
+            return 1;
         }
-        else if (arg == "--size_stop" && i + 1 < argc)
+        // "--key=value" or "--key value"
+        std::string key = arg.substr(2), val;
+        auto eq = key.find('=');
+        if (eq != std::string::npos)
         {
-            size_stop = std::stoul(argv[++i]);
+            val = key.substr(eq + 1);
+            key = key.substr(0, eq);
         }
-        else if (arg == "--tiles_start" && i + 1 < argc)
+        else
         {
-            tiles_start = std::stoul(argv[++i]);
+            if (i + 1 >= argc)
+            {
+                std::cerr << "Missing value for --" << key << std::endl;
+                return 1;
+            }
+            val = argv[++i];
         }
-        else if (arg == "--modes" && i + 1 < argc)
+        if (std::find(seen.begin(), seen.end(), key) != seen.end())
         {
-            only_modes = std::string(",") + argv[++i] + ",";
+            std::cerr << "Repeated option: --" << key << std::endl;
+            return 1;
         }
-        else if (arg == "--tiles_stop" && i + 1 < argc)
+        seen.push_back(key);
+
+        if (key == "loop")
         {
-            tiles_stop = std::stoul(argv[++i]);
+            loop = parse_size(key, val);
+        }
+        else if (key == "size_start")
+        {
+            size_start = parse_size(key, val);
+        }
+        else if (key == "size_stop")
+        {
+            size_stop = parse_size(key, val);
+        }
+        else if (key == "tiles_start")
+        {
+            tiles_start = parse_size(key, val);
+        }
+        else if (key == "tiles_stop")
+        {
+            tiles_stop = parse_size(key, val);
+        }
+        else if (key == "modes")
+        {
+            modes_given = true;
+            only_modes = std::string(",") + val + ",";
+        }
+        else
+        {
+            std::cerr << "Unknown option: --" << key << std::endl;
+            return 1;
+        }
+    }
+    if (modes_given)
+    {
+        // every comma-separated name must be a known mode
+        std::size_t begin = 1;
+        while (begin < only_modes.size())
+        {
+            const std::size_t end = only_modes.find(',', begin);
+            const std::string name = only_modes.substr(begin, end - begin);
+            if (std::find(modes.begin(), modes.end(), name) == modes.end())
+            {
+                std::cerr << "Unknown mode '" << name << "' in --modes" << std::endl;
+                return 1;
+            }
+            begin = end + 1;
         }
     }
     ///////////////////////////////////////////////////////////////////////////
@@ -63,6 +154,21 @@ int main(int argc, char *argv[])
     const std::size_t START_TILES = tiles_start;
     const std::size_t STOP_TILES = tiles_stop;
     const std::size_t STEP_TILES = 2;
+
+    // nothing to run if no size in the range is divisible by a tile count in the range
+    bool any_combination = false;
+    for (std::size_t n_tiles = START_TILES; n_tiles <= STOP_TILES; n_tiles = n_tiles * STEP_TILES)
+    {
+        for (std::size_t size = START_SIZE; size <= STOP_SIZE; size = size * STEP_SIZE)
+        {
+            any_combination = any_combination || (size >= n_tiles && size % n_tiles == 0);
+        }
+    }
+    if (!any_combination)
+    {
+        std::cerr << "No problem size in the range is divisible by a tile count in the range" << std::endl;
+        return 1;
+    }
 
     // print and write results
     bool HEADER_FLAG = true;
@@ -85,6 +191,10 @@ int main(int argc, char *argv[])
         {
             for (std::size_t l = 0; l < LOOP; l++)
             {
+                if (size < n_tiles || size % n_tiles != 0)
+                {
+                    continue;
+                }
                 // header for output file
                 std::string header = "threads;problem_size;tile_size;n_tiles";
                 // runtime config and values
@@ -93,9 +203,6 @@ int main(int argc, char *argv[])
                 values += std::string(";") + std::to_string(size / n_tiles);
                 values += std::string(";") + std::to_string(n_tiles);
                 ///////////////////////////////////////////////////////////////////////////
-                std::vector<std::string> modes = { "for_collapse", "for_naive", "task_naive",
-                                                   "task_depend",  "task_prio", "task_domain" };
-
                 for (const auto &mode : modes)
                 {
                     if (!only_modes.empty() && only_modes.find("," + mode + ",") == std::string::npos)
