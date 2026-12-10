@@ -80,6 +80,7 @@ The binaries can also be started directly from the runtime directory (`./build/c
 | `--loop` | 1 | Number of timed repetitions per configuration |
 | `--size_start` / `--size_stop` | 32 / 128 | Problem size range (doubled each step) |
 | `--tiles_start` / `--tiles_stop` | 16 / 32 | Tile count range (doubled each step). Accepted but ignored by the `reference/` binary, which has no tiling axis. |
+| `--plasma_nb` | 512 | PLASMA tile size. Only accepted by the `reference/` binary (used when built with `ENABLE_PLASMA=ON`). |
 
 Every option is written either `--name value` or `--name=value`. The loop, size and tile values must be positive integers; invalid values, missing values and repeated options stop the program with an error, and so do unknown options (except in `starpu/` and `ttg/`, which ignore options they do not know). `-h`/`--help` prints the options. The tiled runtimes skip combinations where the problem size is not divisible by the tile count and stop with an error if no combination is left.
 

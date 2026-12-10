@@ -55,6 +55,7 @@ int main(int argc, char *argv[])
     // cmdline arguments
     std::size_t loop = 1;
     std::size_t size_start = 32, size_stop = 128;
+    std::size_t plasma_nb = 512;  // PLASMA tile size (only used when built with ENABLE_PLASMA)
 
     std::vector<std::string> seen;
     for (int i = 1; i < argc; ++i)
@@ -62,7 +63,7 @@ int main(int argc, char *argv[])
         std::string arg = argv[i];
         if (arg == "-h" || arg == "--help")
         {
-            std::cout << "Usage: " << argv[0] << " [--loop N] [--size_start N] [--size_stop N]\n";
+            std::cout << "Usage: " << argv[0] << " [--loop N] [--size_start N] [--size_stop N] [--plasma_nb N]\n";
             return 0;
         }
         if (arg.rfind("--", 0) != 0)
@@ -106,6 +107,15 @@ int main(int argc, char *argv[])
         {
             size_stop = parse_size(key, val);
         }
+        else if (key == "plasma_nb")
+        {
+            plasma_nb = parse_size(key, val);
+            if (plasma_nb > 65536)
+            {
+                std::cerr << "Invalid value for --plasma_nb: '" << val << "' (at most 65536)" << std::endl;
+                return 1;
+            }
+        }
         else if (key == "tiles_start" || key == "tiles_stop")
         {
             parse_size(key, val);  // accepted and ignored: no tiling axis
@@ -139,6 +149,12 @@ int main(int argc, char *argv[])
     if (plasma_init() != 0)
     {
         throw std::runtime_error("plasma_init() failed");
+    }
+    // Fixed tile size instead of PLASMA's built-in tuning table (nb=256 for dpotrf).
+    if (plasma_set(PlasmaTuning, PlasmaDisabled) != PlasmaSuccess
+        || plasma_set(PlasmaNb, static_cast<int>(plasma_nb)) != PlasmaSuccess)
+    {
+        throw std::runtime_error("plasma_set(PlasmaNb) failed");
     }
 #endif
 

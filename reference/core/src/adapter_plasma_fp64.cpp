@@ -20,7 +20,7 @@ void plasma_potrf(std::vector<double> &A, int N)
     {
         throw std::runtime_error(
             "plasma_dpotrf: skipped to avoid PLASMA descriptor int32 overflow at N=" + std::to_string(N)
-            + " (max supported with default nb=256: " + std::to_string(k_plasma_max_n) + ")");
+            + " (largest supported size: " + std::to_string(k_plasma_max_n) + ")");
     }
 
     // PLASMA is column-major. Our buffer is row-major and the matrix is
