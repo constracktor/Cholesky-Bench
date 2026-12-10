@@ -41,7 +41,8 @@ jobs:
       - name: Push to binary cache
         run: |
           spack buildcache push --base-image ubuntu:24.04 --unsigned --update-index \
-            ci-buildcache hpx@2.0.0 os=ubuntu24.04 openblas@0.3.28 threads=none os=ubuntu24.04
+            ci-buildcache \
+            $(spack find --explicit --format '/{hash}')
 
       - name: Configure, build and validate
         working-directory: hpx

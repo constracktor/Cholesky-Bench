@@ -37,7 +37,8 @@ jobs:
       - name: Push to binary cache
         run: |
           spack buildcache push --base-image ubuntu:24.04 --unsigned --update-index \
-            ci-buildcache plasma@24.8.7 os=ubuntu24.04 openblas@0.3.28 threads=openmp ilp64=true os=ubuntu24.04
+            ci-buildcache \
+            $(spack find --explicit --format '/{hash}')
 
       - name: Configure, build and validate (PLASMA)
         working-directory: reference
