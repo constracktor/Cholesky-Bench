@@ -37,8 +37,7 @@ jobs:
       - name: Push to binary cache
         run: |
           spack buildcache push --base-image ubuntu:24.04 --unsigned --update-index \
-            ci-buildcache \
-            $(spack find --explicit --format '/{hash}')
+            ci-buildcache starpu@1.4.7 os=ubuntu24.04 openblas@0.3.28 threads=none os=ubuntu24.04
 
       - name: Configure, build and validate
         working-directory: starpu
