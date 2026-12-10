@@ -53,14 +53,14 @@ if command -v spack &>/dev/null; then
     # HPX 2.0.0 is not in upstream Spack yet: patch the recipe and install it once
     if ! spack find hpx@2.0.0%gcc@14.2.0 cxxstd=20 malloc=jemalloc &>/dev/null; then
       bash "$(dirname "${BASH_SOURCE[0]}")/../.github/spack/add-hpx-2.0.0.sh"
-      spack install hpx@2.0.0%gcc@14.2.0 cxxstd=20 malloc=jemalloc ^boost@1.86.0 ^hwloc@2.10.0
+      spack install hpx@2.0.0%gcc@14.2.0 cxxstd=20 malloc=jemalloc ^boost@1.86.0 ^hwloc@2.11.1
     fi
-    spack load hpx@2.0.0%gcc@14.2.0 cxxstd=20 malloc=jemalloc ^boost@1.86.0 ^hwloc@2.10.0
+    spack load hpx@2.0.0%gcc@14.2.0 cxxstd=20 malloc=jemalloc ^boost@1.86.0 ^hwloc@2.11.1
     spack load openblas@0.3.28%gcc@14.2.0 threads=none
 
   elif [[ "$HOSTNAME" == "nasrin0" || "$HOSTNAME" == "nasrin1" ]]; then
     module load gcc/14.2.0
-    spack load hpx@2.0.0%gcc@14.2.0 arch=linux-almalinux9-zen3 ^boost@1.86.0 ^hwloc@2.10.0
+    spack load hpx@2.0.0%gcc@14.2.0 arch=linux-almalinux9-zen3 ^boost@1.86.0 ^hwloc@2.11.1
     spack load openblas@0.3.28%gcc@14.2.0 arch=linux-almalinux9-zen3 threads=none
 
   else
