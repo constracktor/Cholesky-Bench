@@ -17,11 +17,11 @@
 
 void lapacke_potrf(vector &A, const int N)
 {
-    lapack_int info = LAPACKE_dpotrf2(LAPACK_ROW_MAJOR, 'L', N, A.data(), N);
+    lapack_int info = LAPACKE_dpotrf(LAPACK_ROW_MAJOR, 'L', N, A.data(), N);
     if (info != 0)
     {
         // clang-format off
-        fprintf(stderr, "LAPACKE_dpotrf2 failed: info=%d (matrix not positive definite)\n", (int) info);
+        fprintf(stderr, "LAPACKE_dpotrf failed: info=%d (matrix not positive definite)\n", (int) info);
         // clang-format on
     }
 }

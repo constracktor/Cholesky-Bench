@@ -6,7 +6,7 @@ A non-tiled parallel baseline for the tiled runtimes.
 
 | Mode | Description |
 |------|-------------|
-| `lapacke` | Single threaded `LAPACKE_dpotrf2` call on the full matrix; no tiling. Parallelism is delegated entirely to a threaded BLAS (OpenBLAS built with `threads=openmp`, or threaded Intel oneMKL via `ENABLE_MKL=ON`). Enabled by default; disable with `ENABLE_LAPACKE=OFF`. |
+| `lapacke` | Single `LAPACKE_dpotrf` call on the full matrix; no tiling. Parallelism is delegated entirely to a threaded BLAS (OpenBLAS built with `threads=openmp`, or threaded Intel oneMKL via `ENABLE_MKL=ON`). Enabled by default; disable with `ENABLE_LAPACKE=OFF`. |
 | `plasma` | Single `plasma_dpotrf` call on the full matrix (PLASMA's high-level synchronous API). PLASMA does its own tiled, OpenMP-task-based parallel Cholesky internally; the tile size is set with `--plasma_nb` (default 512; PLASMA's own default of 256 is about 1.4 to 1.6 times slower on 128 cores). Built only when `ENABLE_PLASMA=ON`. |
 
 The `lapacke` mode isolates the contribution of vendor-provided dense-LA parallelism, and the `plasma` mode adds a tiled-parallel competitor that uses the same OpenMP runtime as the in-house variants.
