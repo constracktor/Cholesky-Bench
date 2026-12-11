@@ -43,6 +43,7 @@ The thread count is set with `--hpx:threads`.
 | `--placement owner\|none` | `owner` | `owner`: tasks and tiles are scheduled on the worker that owns the tile (use with `--hpx:bind=compact`). `none`: plain `hpx::launch::async`, no placement. Applies to `async_future`, `sync_future` and `async_void`; the loop variants are never placed. With `none` the result file name gets a `noplace_` tag. |
 
 ```bash
-sbatch run.sh          # owner placement (default)
-sbatch run.sh none     # no placement
+sbatch run.sh          # both placements, one after the other (default)
+sbatch run.sh owner    # owner placement only
+sbatch run.sh none     # no placement only
 ```

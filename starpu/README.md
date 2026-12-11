@@ -42,8 +42,9 @@ The thread count is set with `--threads`.
 The scheduler is taken from the `STARPU_SCHED` environment variable (default `lws`).
 
 ```bash
-sbatch run.sh          # owner placement (default)
-sbatch run.sh none     # no placement
+sbatch run.sh          # both placements, one after the other (default)
+sbatch run.sh owner    # owner placement only
+sbatch run.sh none     # no placement only
 ```
 
 ## Notes

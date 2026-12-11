@@ -8,8 +8,8 @@
 #SBATCH --time=144:00:00
 #SBATCH --exclusive
 #
-# Usage: run.sh [placement]
-#   placement: owner | none   (default: owner; tasks and tiles on the tile owner, or no placement)
+# Usage: run.sh [placement...]
+#   placement: owner | none   (default: both; tasks and tiles on the tile owner, or no placement)
 #
 # Submit examples:
 #   sbatch run.sh
@@ -18,18 +18,20 @@
 # Load modules
 module load gcc/14.2.0
 
-PLACEMENT="${1:-owner}"
+PLACEMENTS="${*:-owner none}"
 
 # Resolve directory where the script is located
 SCRIPT_DIR="$(pwd)"
 
-# Run executable
-srun --cpu-bind=cores "$SCRIPT_DIR/build/cholesky_hpx" \
-  --hpx:threads=128 \
-  --hpx:bind=compact \
-  --placement="$PLACEMENT" \
-  --loop=20 \
-  --size_start=65536 \
-  --size_stop=65536 \
-  --tiles_start=4 \
-  --tiles_stop=1024
+# Run executable, once per placement
+for PLACEMENT in $PLACEMENTS; do
+  srun --cpu-bind=cores "$SCRIPT_DIR/build/cholesky_hpx" \
+    --hpx:threads=128 \
+    --hpx:bind=compact \
+    --placement="$PLACEMENT" \
+    --loop=20 \
+    --size_start=65536 \
+    --size_stop=65536 \
+    --tiles_start=4 \
+    --tiles_stop=1024
+done
