@@ -47,21 +47,21 @@ if command -v spack &>/dev/null; then
   HOSTNAME=$(hostname -s)
 
   if [[ "$HOSTNAME" == "ipvs-epyc1" ]]; then
-    module load gcc/14.2.0
+    module load gcc/16.2.0
     export CC=gcc
     export CXX=g++
     # HPX 2.0.0 is not in upstream Spack yet: patch the recipe and install it once
-    if ! spack find hpx@2.0.0%gcc@14.2.0 cxxstd=20 malloc=jemalloc &>/dev/null; then
+    if ! spack find hpx@2.0.0%gcc@16.2.0 cxxstd=20 malloc=jemalloc &>/dev/null; then
       bash "$(dirname "${BASH_SOURCE[0]}")/../.github/spack/add-hpx-2.0.0.sh"
-      spack install hpx@2.0.0%gcc@14.2.0 cxxstd=20 malloc=jemalloc
+      spack install hpx@2.0.0%gcc@16.2.0 cxxstd=20 malloc=jemalloc
     fi
-    spack load hpx@2.0.0%gcc@14.2.0 cxxstd=20 malloc=jemalloc
-    spack load openblas@0.3.28%gcc@14.2.0 threads=none
+    spack load hpx@2.0.0%gcc@16.2.0 cxxstd=20 malloc=jemalloc
+    spack load openblas@0.3.34%gcc@16.2.0 threads=none
 
   elif [[ "$HOSTNAME" == "nasrin0" || "$HOSTNAME" == "nasrin1" ]]; then
-    module load gcc/14.2.0
-    spack load hpx@2.0.0%gcc@14.2.0 arch=linux-almalinux9-zen3
-    spack load openblas@0.3.28%gcc@14.2.0 arch=linux-almalinux9-zen3 threads=none
+    module load gcc/16.2.0
+    spack load hpx@2.0.0%gcc@16.2.0 arch=linux-almalinux9-zen3
+    spack load openblas@0.3.34%gcc@16.2.0 arch=linux-almalinux9-zen3 threads=none
 
   else
     echo "Hostname is $HOSTNAME — no action taken."

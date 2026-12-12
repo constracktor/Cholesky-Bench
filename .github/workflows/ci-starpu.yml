@@ -18,8 +18,8 @@ jobs:
 
       - uses: spack/setup-spack@v3
         with:
-          spack_ref: releases/v1.1
-          packages_ref: v2025.11.0
+          spack_ref: releases/v1.2
+          packages_ref: v2026.10.1
           buildcache: true
 
       - name: Add binary cache mirror
@@ -31,8 +31,8 @@ jobs:
         run: |
           spack compiler find
           spack external find
-          spack install --no-check-signature starpu@1.4.7 ~mpi ~examples ~fortran ~openmp
-          spack install --no-check-signature openblas@0.3.28 threads=none
+          spack install --no-check-signature starpu@1.4.12 ~mpi ~examples ~fortran ~openmp
+          spack install --no-check-signature openblas@0.3.34 threads=none
 
       - name: Push to binary cache
         run: |
@@ -42,7 +42,7 @@ jobs:
       - name: Configure, build and validate
         working-directory: starpu
         run: |
-          eval $(spack load --sh starpu@1.4.7 openblas@0.3.28 threads=none)
+          eval $(spack load --sh starpu@1.4.12 openblas@0.3.34 threads=none)
           cmake -B build \
             -DCMAKE_BUILD_TYPE=Release \
             -DENABLE_VALIDATION=ON

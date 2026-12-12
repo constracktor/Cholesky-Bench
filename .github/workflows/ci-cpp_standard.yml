@@ -18,8 +18,8 @@ jobs:
 
       - uses: spack/setup-spack@v3
         with:
-          spack_ref: releases/v1.1
-          packages_ref: v2025.11.0
+          spack_ref: releases/v1.2
+          packages_ref: v2026.10.1
           buildcache: true
 
       - name: Add binary cache mirror
@@ -31,7 +31,7 @@ jobs:
         run: |
           spack compiler find
           spack external find
-          spack install --no-check-signature openblas@0.3.28 threads=none
+          spack install --no-check-signature openblas@0.3.34 threads=none
           spack install --no-check-signature tbb
 
       - name: Push to binary cache
@@ -42,7 +42,7 @@ jobs:
       - name: Configure, build and validate
         working-directory: cpp_standard
         run: |
-          eval $(spack load --sh openblas@0.3.28 threads=none)
+          eval $(spack load --sh openblas@0.3.34 threads=none)
           eval $(spack load --sh tbb)
           cmake -B build \
             -DCMAKE_BUILD_TYPE=Release \

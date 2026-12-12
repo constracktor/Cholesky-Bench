@@ -14,7 +14,7 @@
 #   sbatch run.sh
 
 # Load modules
-module load gcc/14.2.0
+module load gcc/16.2.0
 
 # Resolve directory where the script is located
 SCRIPT_DIR="$(pwd)"

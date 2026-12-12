@@ -11,7 +11,7 @@
 # Usage: sbatch run.sh
 
 # Load modules
-module load gcc/14.2.0
+module load gcc/16.2.0
 
 # Submit from the cpp_standard directory
 SCRIPT_DIR="$(pwd)"
