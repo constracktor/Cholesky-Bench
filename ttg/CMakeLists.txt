@@ -70,6 +70,8 @@ if(BUILD_CORE)
   find_package(ttg QUIET)
   if(NOT TARGET ttg-parsec)
     include(FetchContent)
+    # TTG 1.0.0 uses uint64_t without including <cstdint>, which newer GCC no longer pulls in indirectly.
+    add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:-include;cstdint>")
     FetchContent_Declare(
       ttg
       GIT_REPOSITORY https://github.com/TESSEorg/ttg.git
