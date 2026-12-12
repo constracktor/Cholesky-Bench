@@ -50,15 +50,15 @@ if command -v spack &>/dev/null; then
     module load gcc/16.2.0
     export CC=gcc
     export CXX=g++
-    spack load --first openmpi%gcc@16.2.0
-    spack load --first boost@1.90.0%gcc@16.2.0 +serialization
-    spack load --first openblas@0.3.34%gcc@16.2.0 threads=none
+    spack load --first openmpi %gcc@16.2.0
+    spack load --first boost@1.90.0 +serialization %gcc@16.2.0
+    spack load --first openblas@0.3.34 threads=none %gcc@16.2.0
 
   elif [[ "$HOSTNAME" == "nasrin0" || "$HOSTNAME" == "nasrin1" ]]; then
     module load gcc/16.2.0
-    spack load --first openmpi%gcc@16.2.0
-    spack load --first boost@1.90.0%gcc@16.2.0 +serialization
-    spack load --first openblas@0.3.34%gcc@16.2.0 threads=none
+    spack load --first openmpi %gcc@16.2.0
+    spack load --first boost@1.90.0 +serialization %gcc@16.2.0
+    spack load --first openblas@0.3.34 threads=none %gcc@16.2.0
 
   else
     echo "Hostname is $HOSTNAME — no action taken."

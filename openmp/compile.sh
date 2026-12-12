@@ -84,13 +84,13 @@ if command -v spack &>/dev/null; then
     # Compiler
     select_toolchain
     # OpenBLAS
-    spack load openblas@0.3.34%gcc@16.2.0 threads=none
+    spack load openblas@0.3.34 threads=none %gcc@16.2.0
 
   elif [[ "$HOSTNAME" == "nasrin0" || "$HOSTNAME" == "nasrin1" ]]; then
     # Compiler
     select_toolchain
     # OpenBLAS
-    spack load openblas@0.3.34%gcc@16.2.0 threads=none
+    spack load openblas@0.3.34 threads=none %gcc@16.2.0
 
   else
     echo "Hostname is $HOSTNAME — no action taken."

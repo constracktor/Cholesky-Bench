@@ -69,10 +69,10 @@ if command -v spack &>/dev/null; then
     select_toolchain
     if [[ "$ENABLE_MKL" == "OFF" ]]; then
       # OpenBLAS built with OpenMP threading
-      spack load openblas@0.3.34%gcc@16.2.0 threads=openmp ilp64=true
+      spack load openblas@0.3.34 threads=openmp ilp64=true %gcc@16.2.0
     fi
     if [[ "$ENABLE_PLASMA" == "ON" ]]; then
-      spack load plasma%gcc@16.2.0 ^openblas@0.3.34%gcc@16.2.0 threads=openmp ~ilp64
+      spack load plasma ^openblas@0.3.34 threads=openmp ~ilp64 %gcc@16.2.0
     fi
 
   elif [[ "$HOSTNAME" == "nasrin0" || "$HOSTNAME" == "nasrin1" ]]; then
@@ -80,10 +80,10 @@ if command -v spack &>/dev/null; then
     select_toolchain
     if [[ "$ENABLE_MKL" == "OFF" ]]; then
       # OpenBLAS built with OpenMP threading
-      spack load openblas@0.3.34%gcc@16.2.0 threads=openmp ilp64=true
+      spack load openblas@0.3.34 threads=openmp ilp64=true %gcc@16.2.0
     fi
     if [[ "$ENABLE_PLASMA" == "ON" ]]; then
-      spack load plasma%gcc@16.2.0 ^openblas@0.3.34%gcc@16.2.0 threads=openmp ~ilp64
+      spack load plasma ^openblas@0.3.34 threads=openmp ~ilp64 %gcc@16.2.0
     fi
 
   else
