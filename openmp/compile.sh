@@ -90,7 +90,7 @@ if command -v spack &>/dev/null; then
     # Compiler
     select_toolchain
     # OpenBLAS
-    spack load openblas@0.3.34%gcc@16.2.0 arch=linux-almalinux9-zen3 threads=none
+    spack load openblas@0.3.34%gcc@16.2.0 threads=none
 
   else
     echo "Hostname is $HOSTNAME — no action taken."

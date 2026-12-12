@@ -60,8 +60,8 @@ if command -v spack &>/dev/null; then
 
   elif [[ "$HOSTNAME" == "nasrin0" || "$HOSTNAME" == "nasrin1" ]]; then
     module load gcc/16.2.0
-    spack load hpx@2.0.0%gcc@16.2.0 arch=linux-almalinux9-zen3
-    spack load openblas@0.3.34%gcc@16.2.0 arch=linux-almalinux9-zen3 threads=none
+    spack load hpx@2.0.0%gcc@16.2.0
+    spack load openblas@0.3.34%gcc@16.2.0 threads=none
 
   else
     echo "Hostname is $HOSTNAME — no action taken."
