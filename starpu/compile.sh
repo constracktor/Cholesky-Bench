@@ -47,18 +47,18 @@ if command -v spack &>/dev/null; then
   HOSTNAME=$(hostname -s)
 
   if [[ "$HOSTNAME" == "ipvs-epyc1" ]]; then
-    module load gcc/14.2.0
+    module load gcc/16.2.0
     export CC=gcc
     export CXX=g++
-    spack load --first starpu@1.4.7%gcc@14.2.0 ~mpi ~examples ~fortran ~openmp
-    spack load --first openblas@0.3.28%gcc@14.2.0 threads=none
+    spack load --first starpu@1.4.12 ~mpi ~examples ~fortran ~openmp %gcc@16.2.0
+    spack load --first openblas@0.3.34 threads=none %gcc@16.2.0
 
   elif [[ "$HOSTNAME" == "nasrin0" || "$HOSTNAME" == "nasrin1" ]]; then
-    module load gcc/14.2.0
+    module load gcc/16.2.0
     export CC=gcc
     export CXX=g++
-    spack load --first starpu@1.4.7%gcc@14.2.0 ~mpi ~examples ~fortran ~openmp arch=linux-almalinux9-zen3
-    spack load --first openblas@0.3.28%gcc@14.2.0 arch=linux-almalinux9-zen3 threads=none
+    spack load --first starpu@1.4.12 ~mpi ~examples ~fortran ~openmp %gcc@16.2.0
+    spack load --first openblas@0.3.34 threads=none %gcc@16.2.0
 
   else
     echo "Hostname is $HOSTNAME — no action taken."

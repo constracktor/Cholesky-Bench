@@ -17,7 +17,7 @@ Common dependencies are listed in the [top-level README](../README.md#dependenci
 
 | Dependency | |
 |---|---|
-| LLVM/Clang 22.1.2 | optional (`./compile.sh llvm`) |
+| LLVM/Clang 23.1.2 | optional (`./compile.sh llvm`) |
 
 ## Build
 

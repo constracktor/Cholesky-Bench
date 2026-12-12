@@ -23,11 +23,11 @@ All runtimes are built with CMake (≥ 3.23) and C++20 and managed via [Spack](h
 
 | Dependency | Tiled runtimes | Reference |
 |---|---|---|
-| OpenBLAS 0.3.28 (sequential) | ✓ (default) | — |
-| OpenBLAS 0.3.28 (`threads=openmp`) | — | ✓ (default) |
+| OpenBLAS 0.3.34 (sequential) | ✓ (default) | — |
+| OpenBLAS 0.3.34 (`threads=openmp`) | — | ✓ (default) |
 | Intel oneMKL (sequential) | optional (`ENABLE_MKL=ON`) | — |
 | Intel oneMKL (`intel_thread`) | — | optional (`ENABLE_MKL=ON`) |
-| GCC 14.2.0 | ✓ | ✓ |
+| GCC 16.2.0 | ✓ | ✓ |
 
 Runtime-specific dependencies (HPX, StarPU, TTG, LLVM, PLASMA, ...) are listed in each runtime's README.
 

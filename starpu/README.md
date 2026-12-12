@@ -13,7 +13,7 @@ Common dependencies are listed in the [top-level README](../README.md#dependenci
 
 | Dependency | |
 |---|---|
-| StarPU 1.4.7 (CPU only, no MPI) | ✓ |
+| StarPU 1.4.12 (CPU only, no MPI) | ✓ |
 
 ## Build
 

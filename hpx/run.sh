@@ -16,7 +16,7 @@
 #   sbatch run.sh none
 
 # Load modules
-module load gcc/14.2.0
+module load gcc/16.2.0
 
 PLACEMENTS="${*:-owner none}"
 

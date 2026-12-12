@@ -18,8 +18,8 @@ jobs:
 
       - uses: spack/setup-spack@v3
         with:
-          spack_ref: releases/v1.1
-          packages_ref: v2025.11.0
+          spack_ref: releases/v1.2
+          packages_ref: v2026.10.1
           buildcache: true
 
       - name: Add binary cache mirror
@@ -31,18 +31,18 @@ jobs:
         run: |
           spack compiler find
           spack external find
-          spack install --no-check-signature plasma@24.8.7 ^openblas@0.3.28 threads=openmp
-          spack install --no-check-signature openblas@0.3.28 threads=openmp ilp64=true
+          spack install --no-check-signature plasma@24.8.7 ^openblas@0.3.34 threads=openmp ~ilp64
+          spack install --no-check-signature openblas@0.3.34 threads=openmp ilp64=true
 
       - name: Push to binary cache
         run: |
           spack buildcache push --base-image ubuntu:24.04 --unsigned --update-index \
-            ci-buildcache plasma@24.8.7 openblas@0.3.28 threads=openmp ilp64=true
+            ci-buildcache plasma@24.8.7 openblas@0.3.34 threads=openmp ilp64=true
 
       - name: Configure, build and validate (PLASMA)
         working-directory: reference
         run: |
-          eval $(spack load --sh plasma@24.8.7 ^openblas@0.3.28 threads=openmp)
+          eval $(spack load --sh plasma@24.8.7 ^openblas@0.3.34 threads=openmp ~ilp64)
           cmake -B build \
             -DCMAKE_BUILD_TYPE=Release \
             -DENABLE_VALIDATION=ON \
@@ -65,7 +65,7 @@ jobs:
       - name: Configure, build and validate (ILP64 OpenBLAS, no PLASMA)
         working-directory: reference
         run: |
-          eval $(spack load --sh openblas@0.3.28 threads=openmp ilp64=true)
+          eval $(spack load --sh openblas@0.3.34 threads=openmp ilp64=true)
           cmake -B build-ilp64 \
             -DCMAKE_BUILD_TYPE=Release \
             -DENABLE_VALIDATION=ON

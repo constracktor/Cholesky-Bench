@@ -67,14 +67,14 @@ fi
 # ################################################################################
 select_toolchain() {
   if [[ "$COMPILER" == "gcc" ]]; then
-    module load gcc/14.2.0
+    module load gcc/16.2.0
     export CC=gcc
     export CXX=g++
   else
-    spack load llvm@22.1.2
+    spack load llvm@23.1.2
     export CC=clang
     export CXX=clang++
-    export LD_LIBRARY_PATH=$(spack location -i llvm@22.1.2)/lib/x86_64-unknown-linux-gnu:$LD_LIBRARY_PATH
+    export LD_LIBRARY_PATH=$(spack location -i llvm@23.1.2)/lib/x86_64-unknown-linux-gnu:$LD_LIBRARY_PATH
   fi
 }
 
@@ -90,13 +90,13 @@ if command -v spack &>/dev/null; then
     # Compiler
     select_toolchain
     # OpenBLAS
-    spack load openblas@0.3.28%gcc@14.2.0 threads=none
+    spack load openblas@0.3.34 threads=none %gcc@16.2.0
 
   elif [[ "$HOSTNAME" == "nasrin0" || "$HOSTNAME" == "nasrin1" ]]; then
     # Compiler
     select_toolchain
     # OpenBLAS
-    spack load openblas@0.3.28%gcc@14.2.0 arch=linux-almalinux9-zen3 threads=none
+    spack load openblas@0.3.34 threads=none %gcc@16.2.0
 
   else
     echo "Hostname is $HOSTNAME — no action taken."

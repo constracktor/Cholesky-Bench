@@ -36,10 +36,10 @@ esac
 ################################################################################
 select_runtime() {
   if [[ "$COMPILER" == "gcc" ]]; then
-    module load gcc/14.2.0
+    module load gcc/16.2.0
   else
-    spack load llvm@22.1.2
-    export LD_LIBRARY_PATH=$(spack location -i llvm@22.1.2)/lib/x86_64-unknown-linux-gnu:$LD_LIBRARY_PATH
+    spack load llvm@23.1.2
+    export LD_LIBRARY_PATH=$(spack location -i llvm@23.1.2)/lib/x86_64-unknown-linux-gnu:$LD_LIBRARY_PATH
   fi
 }
 select_runtime

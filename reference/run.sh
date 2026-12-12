@@ -18,7 +18,7 @@ set -e # Exit immediately if a command exits with a non-zero status.
 ################################################################################
 # Toolchain runtime selection
 ################################################################################
-module load gcc/14.2.0
+module load gcc/16.2.0
 
 # Resolve directory where the script is located
 SCRIPT_DIR="$(pwd)"
