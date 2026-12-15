@@ -21,10 +21,9 @@
 namespace
 {
 #ifndef DISABLE_COMPUTATION
-// Spread the pages of the tile storage round-robin over all NUMA nodes while the tiles are generated (the pages are
-// first touched by the generating thread). Without this (--placement none), every tile lives on the NUMA node of the generating thread
-// and the memory-bound tasks of all other NUMA domains compete for one node's memory bandwidth. If the memory policy
-// cannot be set (e.g. no NUMA support), it is ignored.
+// Spread the pages of the tile storage round-robin over all NUMA nodes while the main thread generates the tiles.
+// Without this (--placement none) the tiles are generated in parallel by TTG tasks and every page lands on the NUMA
+// node of the worker that first touches it. If the memory policy cannot be set (e.g. no NUMA support), it is ignored.
 struct InterleavePolicy
 {
     InterleavePolicy()
