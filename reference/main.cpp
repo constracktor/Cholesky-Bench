@@ -110,7 +110,7 @@ int main(int argc, char *argv[])
         else if (key == "plasma_nb")
         {
             plasma_nb = parse_size(key, val);
-            if (plasma_nb > 65536)
+            if (plasma_nb > 65'536)
             {
                 std::cerr << "Invalid value for --plasma_nb: '" << val << "' (at most 65536)" << std::endl;
                 return 1;
