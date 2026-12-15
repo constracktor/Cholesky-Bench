@@ -1,6 +1,6 @@
 # Plotting
 
-Draws runtime plots from the result files of the benchmarks. Based on the [plotting framework](https://github.com/constracktor/plotting_framework/tree/async_potrf).
+Draws runtime plots from the result files of the benchmarks.
 
 ## Usage
 
