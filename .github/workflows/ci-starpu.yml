@@ -22,6 +22,10 @@ jobs:
           packages_ref: v2026.10.1
           buildcache: true
 
+      - name: Disable the StarPU Python interface in the Spack recipe
+        run: |
+          bash .github/spack/disable-starpupy.sh
+
       - name: Add binary cache mirror
         run: |
           spack mirror add --oci-username-variable GITHUB_USER --oci-password-variable GITHUB_TOKEN \
