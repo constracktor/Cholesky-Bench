@@ -6,6 +6,7 @@
 
 #include "tile_generation.hpp"
 
+#include <optional>
 #include <vector>
 
 #ifndef DISABLE_COMPUTATION
@@ -17,7 +18,7 @@ namespace
 {
 #ifndef DISABLE_COMPUTATION
 // Spread the pages of the tile storage round-robin over all NUMA nodes while the tiles are generated (the pages are
-// first touched by the generating thread). Without this, every tile lives on the NUMA node of the generating thread
+// first touched by the generating thread). Without this (--placement none), every tile lives on the NUMA node of the generating thread
 // and the memory-bound tasks of all other NUMA domains compete for one node's memory bandwidth. If the memory policy
 // cannot be set (e.g. no NUMA support), it is ignored.
 struct InterleavePolicy
@@ -107,10 +108,15 @@ std::vector<double> gen_tile(std::size_t row, std::size_t col, std::size_t N, st
 #endif
 }
 
-Tiled_vector_matrix gen_tiled_matrix(std::size_t problem_size, std::size_t n_tiles)
+Tiled_vector_matrix gen_tiled_matrix(std::size_t problem_size, std::size_t n_tiles, bool interleave)
 {
+    // Memory policy for the tile pages: interleaved over the NUMA nodes or the default (first touch)
+    std::optional<InterleavePolicy> numa_interleave;
+    if (interleave)
+    {
+        numa_interleave.emplace();
+    }
     // Tiled data structure
-    InterleavePolicy numa_interleave;
     Tiled_vector_matrix tiled_matrix;
     // Preallocate memory
     tiled_matrix.resize(n_tiles * n_tiles);  // No reserve because of triangular structure

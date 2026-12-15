@@ -28,7 +28,9 @@ std::vector<double> gen_tile(std::size_t row, std::size_t col, std::size_t N, st
  * @brief Generate a Tiled_vector_matrix of filled vectors
  * @param problem_size total dimension of the matrix
  * @param n_tiles    tiles per dimension
+ * @param interleave spread the tile pages round-robin over all NUMA nodes; otherwise they stay on the NUMA node of
+ *                   the generating thread (first touch)
  * @return Tiled matrix where lower triangle populated with filled vector
  */
-Tiled_vector_matrix gen_tiled_matrix(std::size_t problem_size, std::size_t n_tiles);
+Tiled_vector_matrix gen_tiled_matrix(std::size_t problem_size, std::size_t n_tiles, bool interleave = true);
 #endif

@@ -8,22 +8,29 @@
 #SBATCH --time=144:00:00
 #SBATCH --exclusive
 #
-# Usage: run.sh
+# Usage: run.sh [placement...]
+#   placement: interleave | none   (default: both; tile pages interleaved over the NUMA nodes, or first touch)
 #
 # Submit examples:
 #   sbatch run.sh
+#   sbatch run.sh none
 
 # Load modules
 module load gcc/16.2.0
 
+PLACEMENTS="${*:-interleave none}"
+
 # Resolve directory where the script is located
 SCRIPT_DIR="$(pwd)"
 
-# Run executable
-srun --cpu-bind=cores "$SCRIPT_DIR/build/cholesky_ttg" \
-  --threads 128 \
-  --loop 20 \
-  --size_start 65536 \
-  --size_stop 65536 \
-  --tiles_start 4 \
-  --tiles_stop 1024
+# Run executable, once per placement
+for PLACEMENT in $PLACEMENTS; do
+  srun --cpu-bind=cores "$SCRIPT_DIR/build/cholesky_ttg" \
+    --threads 128 \
+    --placement "$PLACEMENT" \
+    --loop 20 \
+    --size_start 65536 \
+    --size_stop 65536 \
+    --tiles_start 4 \
+    --tiles_stop 1024
+done

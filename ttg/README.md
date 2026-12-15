@@ -7,7 +7,7 @@
 | `flow` | Fully asynchronous tiled factorization expressed as a [TTG](https://github.com/TESSEorg/ttg) task graph (load → POTRF → TRSM → SYRK/GEMM → result), a shared-memory CPU version of the upstream [`examples/potrf`](https://github.com/TESSEorg/ttg/tree/master/examples/potrf) (device and distributed paths stripped) |
 | `flow_sync` | Barrier-synchronized variant: edge-less TTG tasks operate directly on the shared tile storage, and a `ttg::fence()` follows each of the POTRF, TRSM and SYRK/GEMM phases of every step |
 
-Both modes interleave the tile pages round-robin over all NUMA nodes during matrix generation (via hwloc; silently ignored if unsupported) so memory bandwidth is not limited to one node.
+By default both modes interleave the tile pages round-robin over all NUMA nodes during matrix generation (via hwloc; silently ignored if unsupported) so memory bandwidth is not limited to one node. With `--placement none` the pages stay on the NUMA node of the generating thread (first touch). TTG does not restrict tasks to a NUMA domain in either case.
 
 ## Dependencies
 
@@ -38,9 +38,16 @@ No runtime-specific build options; the common ones are in the [top-level README]
 
 The thread count is set with `--threads`.
 
+```bash
+sbatch run.sh              # both placements, one after the other (default)
+sbatch run.sh interleave   # interleaved tile pages only
+sbatch run.sh none         # first touch only
+```
+
 | Argument | Default | Description |
 |----------|---------|-------------|
 | `--threads N` | all physical cores | Number of PaRSEC worker threads. Other arguments are passed on to TTG/PaRSEC. |
+| `--placement interleave\|none` | `interleave` | Memory policy of the tile pages, see [Variants](#variants). With `none` the result file name gets a `noplace_` tag. Applies to both modes. |
 
 ```bash
 sbatch run.sh
