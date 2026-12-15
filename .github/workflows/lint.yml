@@ -10,7 +10,7 @@ jobs:
     steps:
     - uses: actions/checkout@v5
 
-    - uses: actions/setup-python@v5
+    - uses: actions/setup-python@v7
       with: { python-version: "3.12" }
 
     - name: Install cmakelang
@@ -58,7 +58,7 @@ jobs:
 
     - name: Upload Patch
       if: failure()
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v7
       with:
         name: Formatting fix .patch files
         path: |
