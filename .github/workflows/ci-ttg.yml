@@ -42,7 +42,7 @@ jobs:
       - name: Push to binary cache
         run: |
           set -o pipefail
-          spack -d buildcache push --base-image ubuntu:24.04 --unsigned --update-index \
+          spack buildcache push --base-image ubuntu:24.04 --unsigned --update-index --without-build-dependencies \
             ci-buildcache openmpi@5.0.10 os=ubuntu24.04 boost@1.90.0+serialization os=ubuntu24.04 openblas@0.3.34 threads=none os=ubuntu24.04 2>&1 | tee push.log || { echo "::error::$(tail -n 60 push.log | sed -z 's/\n/%0A/g')"; exit 1; }
 
       - name: Configure, build and validate
