@@ -29,15 +29,17 @@ jobs:
 
       - name: Install dependencies
         run: |
+          set -o pipefail
           spack compiler find
           spack external find
-          spack install --no-check-signature starpu@1.4.12 ~mpi ~examples ~fortran ~openmp
-          spack install --no-check-signature openblas@0.3.34 threads=none
+          spack install --no-check-signature starpu@1.4.12 ~mpi ~examples ~fortran ~openmp 2>&1 | tee -a install.log || { echo "::error::$(tail -n 60 install.log | sed -z 's/\n/%0A/g')"; exit 1; }
+          spack install --no-check-signature openblas@0.3.34 threads=none 2>&1 | tee -a install.log || { echo "::error::$(tail -n 60 install.log | sed -z 's/\n/%0A/g')"; exit 1; }
 
       - name: Push to binary cache
         run: |
-          spack buildcache push --base-image ubuntu:24.04 --unsigned --update-index \
-            ci-buildcache starpu@1.4.12 os=ubuntu24.04 openblas@0.3.34 threads=none os=ubuntu24.04
+          set -o pipefail
+          spack -d buildcache push --base-image ubuntu:24.04 --unsigned --update-index \
+            ci-buildcache starpu@1.4.12 os=ubuntu24.04 openblas@0.3.34 threads=none os=ubuntu24.04 2>&1 | tee push.log || { echo "::error::$(tail -n 60 push.log | sed -z 's/\n/%0A/g')"; exit 1; }
 
       - name: Configure, build and validate
         working-directory: starpu

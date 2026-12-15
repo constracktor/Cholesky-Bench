@@ -36,8 +36,9 @@ jobs:
 
       - name: Push to binary cache
         run: |
-          spack buildcache push --base-image ubuntu:24.04 --unsigned --update-index \
-            ci-buildcache openblas@0.3.34 threads=none os=ubuntu24.04 intel-tbb@2021.12.0 os=ubuntu24.04
+          set -o pipefail
+          spack -d buildcache push --base-image ubuntu:24.04 --unsigned --update-index \
+            ci-buildcache openblas@0.3.34 threads=none os=ubuntu24.04 intel-tbb@2021.12.0 os=ubuntu24.04 2>&1 | tee push.log || { echo "::error::$(tail -n 60 push.log | sed -z 's/\n/%0A/g')"; exit 1; }
 
       - name: Configure, build and validate
         working-directory: cpp_standard
