@@ -179,6 +179,10 @@ int main(int argc, char *argv[])
     const bool is_root = (ttg::default_execution_context().rank() == 0);
 
     const std::size_t reported_threads = (nthreads > 0) ? nthreads : physical_core_count();
+    if (is_root)
+    {
+        std::cout << "[ttg] workers=" << reported_threads << " placement=" << PLACEMENT << std::endl;
+    }
 
     // print and write results
     bool HEADER_FLAG = true;

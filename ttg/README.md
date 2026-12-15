@@ -36,7 +36,7 @@ No runtime-specific build options; the common ones are in the [top-level README]
   --tiles_start 64 --tiles_stop 64
 ```
 
-The thread count is set with `--threads`.
+The thread count is set with `--threads`. The binary prints `[ttg] workers=<n> placement=<mode>` once at startup.
 
 ```bash
 sbatch run.sh              # both placements, one after the other (default)
