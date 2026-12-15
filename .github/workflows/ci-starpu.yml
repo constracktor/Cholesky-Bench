@@ -32,8 +32,8 @@ jobs:
           set -o pipefail
           spack compiler find
           spack external find
-          spack install --no-check-signature starpu@1.4.12 ~mpi ~examples ~fortran ~openmp 2>&1 | tee -a install.log || { echo "::error::$( { grep -n -i -E 'error|fatal|undefined reference|no such file|cannot' install.log | grep -v -i 'warning' | tail -n 30; echo ----; tail -n 15 install.log; } | sed -z 's/\n/%0A/g')"; exit 1; }
-          spack install --no-check-signature openblas@0.3.34 threads=none 2>&1 | tee -a install.log || { echo "::error::$( { grep -n -i -E 'error|fatal|undefined reference|no such file|cannot' install.log | grep -v -i 'warning' | tail -n 30; echo ----; tail -n 15 install.log; } | sed -z 's/\n/%0A/g')"; exit 1; }
+          spack install --no-check-signature starpu@1.4.12 ~mpi ~examples ~fortran ~openmp 2>&1 | tee -a install.log || { echo "::error::$( { grep -v -E 'libtool|compile:' install.log | grep -n -i -E 'error|[*][*][*]|fatal|killed|no space' | tail -n 15 | cut -c1-200; echo ----; grep -v -E 'libtool|compile:' install.log | tail -n 15 | cut -c1-200; } | sed -z 's/\n/%0A/g')"; exit 1; }
+          spack install --no-check-signature openblas@0.3.34 threads=none 2>&1 | tee -a install.log || { echo "::error::$( { grep -v -E 'libtool|compile:' install.log | grep -n -i -E 'error|[*][*][*]|fatal|killed|no space' | tail -n 15 | cut -c1-200; echo ----; grep -v -E 'libtool|compile:' install.log | tail -n 15 | cut -c1-200; } | sed -z 's/\n/%0A/g')"; exit 1; }
 
       - name: Push to binary cache
         run: |
