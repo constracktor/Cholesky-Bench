@@ -7,7 +7,7 @@
 | `flow` | Fully asynchronous tiled factorization expressed as a [TTG](https://github.com/TESSEorg/ttg) task graph (load → POTRF → TRSM → SYRK/GEMM → result), a shared-memory CPU version of the upstream [`examples/potrf`](https://github.com/TESSEorg/ttg/tree/master/examples/potrf) (device and distributed paths stripped) |
 | `flow_sync` | Barrier-synchronized variant: edge-less TTG tasks operate directly on the shared tile storage, and a `ttg::fence()` follows each of the POTRF, TRSM and SYRK/GEMM phases of every step |
 
-By default both modes interleave the tile pages round-robin over all NUMA nodes during matrix generation (via hwloc; silently ignored if unsupported) so memory bandwidth is not limited to one node. With `--placement none` the pages stay on the NUMA node of the generating thread (first touch). TTG does not restrict tasks to a NUMA domain in either case.
+By default both modes interleave the tile pages round-robin over all NUMA nodes during matrix generation (via hwloc; silently ignored if unsupported) so memory bandwidth is not limited to one node. With `--placement none` no memory policy is set and the tiles are generated in parallel by TTG tasks on all workers (first touch), as in the HPX and StarPU runs without placement. TTG does not restrict tasks to a NUMA domain in either case.
 
 ## Dependencies
 

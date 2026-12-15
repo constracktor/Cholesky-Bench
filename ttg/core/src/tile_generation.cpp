@@ -6,7 +6,11 @@
 
 #include "tile_generation.hpp"
 
+#include <cassert>
 #include <optional>
+#include <ttg.h>
+#include <ttg/util/multiindex.h>
+#include <tuple>
 #include <vector>
 
 #ifndef DISABLE_COMPUTATION
@@ -126,12 +130,41 @@ Tiled_vector_matrix gen_tiled_matrix(std::size_t problem_size, std::size_t n_til
     (void) problem_size;
 #else
     std::size_t tile_size = problem_size / n_tiles;
-    for (std::size_t i = 0; i < n_tiles; i++)
+    if (interleave)
     {
-        for (std::size_t j = 0; j <= i; j++)
+        // The main thread generates all tiles; their pages are spread by the interleave policy.
+        for (std::size_t i = 0; i < n_tiles; i++)
         {
-            tiled_matrix[i * n_tiles + j] = gen_tile(i, j, tile_size, n_tiles);
+            for (std::size_t j = 0; j <= i; j++)
+            {
+                tiled_matrix[i * n_tiles + j] = gen_tile(i, j, tile_size, n_tiles);
+            }
         }
+    }
+    else
+    {
+        // TTG tasks generate the tiles in parallel on the PaRSEC workers (first touch, no memory policy).
+        auto generate = [&tiled_matrix, tile_size, n_tiles](const ttg::MultiIndex<2> &key, std::tuple<> &out)
+        {
+            (void) out;
+            tiled_matrix[key[0] * n_tiles + key[1]] = gen_tile(key[0], key[1], tile_size, n_tiles);
+        };
+        auto op_generate = ttg::make_tt<ttg::MultiIndex<2>>(generate, ttg::edges(), ttg::edges(), "Generate tile");
+        const bool connected = ttg::make_graph_executable(op_generate.get());
+        assert(connected);
+        (void) connected;
+        ttg::execute();
+        if (ttg::default_execution_context().rank() == 0)
+        {
+            for (std::size_t i = 0; i < n_tiles; i++)
+            {
+                for (std::size_t j = 0; j <= i; j++)
+                {
+                    op_generate->invoke(ttg::MultiIndex<2>{ i, j });
+                }
+            }
+        }
+        ttg::fence();
     }
 #endif
 
