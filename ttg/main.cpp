@@ -105,10 +105,9 @@ int main(int argc, char *argv[])
         const std::string arg = argv[i];
         if (arg == "-h" || arg == "--help")
         {
-            std::cout
-                << "Usage: " << argv[0]
-                << " [--loop N] [--size_start N] [--size_stop N] [--tiles_start N] [--tiles_stop N] [--threads N]"
-                   " [--placement interleave|none]\n";
+            std::cout << "Usage: " << argv[0]
+                      << " [--loop N] [--size_start N] [--size_stop N] [--tiles_start N] [--tiles_stop N] [--threads N]"
+                         " [--placement interleave|none]\n";
             return 0;
         }
     }
@@ -136,7 +135,7 @@ int main(int argc, char *argv[])
     const bool INTERLEAVE = PLACEMENT == "interleave";
 
     // Pass all other args to TTG's parser.
-    static const std::vector<std::string> own_args = { "--threads",    "--loop",        "--size_start", "--size_stop",
+    static const std::vector<std::string> own_args = { "--threads",     "--loop",       "--size_start", "--size_stop",
                                                        "--tiles_start", "--tiles_stop", "--placement" };
     std::vector<char *> ttg_argv = { argv[0] };
     for (int i = 1; i < argc; ++i)
