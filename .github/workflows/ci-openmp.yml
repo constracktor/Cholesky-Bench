@@ -72,7 +72,8 @@ jobs:
             -DDISABLE_COMPUTATION=ON
           cmake --build build-nocompute -j$(nproc)
           OMP_NUM_THREADS=2 OMP_MAX_TASK_PRIORITY=16 ./build-nocompute/cholesky_openmp \
-            --size_start 64 --size_stop 64 --tiles_start 2 --tiles_stop 4 --loop 1
+            --size_start 64 --size_stop 64 --tiles_start 2 --tiles_stop 4 --loop 1 > stdout.txt
+          grep -q "threads;problem_size" stdout.txt
 
   build-validate-llvm:
     runs-on: ubuntu-24.04

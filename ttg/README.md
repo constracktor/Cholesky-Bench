@@ -46,7 +46,7 @@ sbatch run.sh none         # first touch only
 
 | Argument | Default | Description |
 |----------|---------|-------------|
-| `--threads N` | all physical cores | Number of PaRSEC worker threads. Other arguments are passed on to TTG/PaRSEC. |
+| `--threads N` | all physical cores | Number of PaRSEC worker threads (capped by PaRSEC at the physical core count; `TTG_NUM_THREADS` and `PARSEC_MCA_runtime_num_cores` override it). The `threads` output column reports the count PaRSEC actually started. Other arguments are passed on to TTG/PaRSEC. |
 | `--placement interleave\|none` | `interleave` | Memory policy of the tile pages, see [Variants](#variants). With `none` the result file name gets a `noplace_` tag. Applies to both modes. |
 
 ```bash

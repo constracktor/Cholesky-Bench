@@ -74,4 +74,5 @@ jobs:
             -DDISABLE_COMPUTATION=ON
           cmake --build build-nocompute -j$(nproc)
           ./build-nocompute/cholesky_cpp_standard \
-            --size_start 64 --size_stop 64 --tiles_start 2 --tiles_stop 4 --loop 1
+            --size_start 64 --size_stop 64 --tiles_start 2 --tiles_stop 4 --loop 1 > stdout.txt
+          grep -q "threads;problem_size" stdout.txt

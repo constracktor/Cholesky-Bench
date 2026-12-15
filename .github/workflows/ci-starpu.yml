@@ -69,6 +69,7 @@ jobs:
       - name: Run without placement
         working-directory: starpu
         run: |
+          set -o pipefail
           eval $(spack load --sh starpu@1.4.12 openblas@0.3.34 threads=none)
           rm -f runtimes_*noplace*.txt
           STARPU_SILENT=1 ./build/cholesky_starpu \
@@ -97,4 +98,5 @@ jobs:
             -DDISABLE_COMPUTATION=ON
           cmake --build build-nocompute -j$(nproc)
           STARPU_SILENT=1 ./build-nocompute/cholesky_starpu \
-            --threads 2 --size_start 64 --size_stop 64 --tiles_start 2 --tiles_stop 4 --loop 1
+            --threads 2 --size_start 64 --size_stop 64 --tiles_start 2 --tiles_stop 4 --loop 1 > stdout.txt
+          grep -q "threads;problem_size" stdout.txt

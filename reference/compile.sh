@@ -44,6 +44,11 @@ for var in ENABLE_MKL ENABLE_PLASMA ENABLE_LAPACKE ENABLE_VALIDATION; do
   esac
 done
 
+if [[ "$ENABLE_MKL" == "ON" && "$ENABLE_PLASMA" == "ON" ]]; then
+  echo "Error: ENABLE_MKL=ON and ENABLE_PLASMA=ON cannot be combined (PLASMA is built against OpenBLAS)." >&2
+  exit 1
+fi
+
 ################################################################################
 # Toolchain selection
 ################################################################################

@@ -52,7 +52,7 @@ OMP_NUM_THREADS=128 OMP_PROC_BIND=close OMP_PLACES=cores \
   --loop 1 --size_start 1024 --size_stop 65536
 ```
 
-The thread count is set with `OMP_NUM_THREADS` (threaded BLAS / PLASMA). `--tiles_start` and `--tiles_stop` are accepted and ignored. `--plasma_nb` (default 512, at most 65536) is the PLASMA tile size and is only used when built with `ENABLE_PLASMA=ON`.
+The thread count is set with `OMP_NUM_THREADS` (threaded BLAS / PLASMA). `--tiles_start` and `--tiles_stop` are accepted and ignored. `--plasma_nb` (default 512, at most 65536) is the PLASMA tile size and is only used when built with `ENABLE_PLASMA=ON`. For a value other than 512 the result file name gets an `nb<value>_` tag. Builds with different column sets (`ENABLE_PLASMA`, `ENABLE_LAPACKE`) write to the same file name, so use separate directories or delete old files. `ENABLE_MKL=ON` cannot be combined with `ENABLE_PLASMA=ON` (PLASMA is built against OpenBLAS).
 
 ```bash
 sbatch run.sh   # sweeps N=1024..65536 (see PLASMA boundary note)

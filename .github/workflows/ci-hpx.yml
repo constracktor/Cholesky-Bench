@@ -72,6 +72,7 @@ jobs:
       - name: Run without placement
         working-directory: hpx
         run: |
+          set -o pipefail
           eval $(spack load --sh hpx@2.0.0 cxxstd=20 malloc=jemalloc ^boost@1.90.0 ^hwloc@2.13.0 openblas@0.3.34 threads=none)
           rm -f runtimes_*noplace*.txt
           ./build/cholesky_hpx \
@@ -101,4 +102,5 @@ jobs:
             -DHPX_IGNORE_BOOST_COMPATIBILITY=ON
           cmake --build build-nocompute -j$(nproc)
           ./build-nocompute/cholesky_hpx \
-            --hpx:threads=2 --size_start 64 --size_stop 64 --tiles_start 2 --tiles_stop 4 --loop 1
+            --hpx:threads=2 --size_start 64 --size_stop 64 --tiles_start 2 --tiles_stop 4 --loop 1 > stdout.txt
+          grep -q "threads;problem_size" stdout.txt
