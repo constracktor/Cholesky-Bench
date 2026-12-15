@@ -82,7 +82,7 @@ The binaries can also be started directly from the runtime directory (`./build/c
 | `--tiles_start` / `--tiles_stop` | 16 / 32 | Tile count range (doubled each step). Accepted but ignored by the `reference/` binary, which has no tiling axis. |
 | `--plasma_nb` | 512 | PLASMA tile size. Only accepted by the `reference/` binary (used when built with `ENABLE_PLASMA=ON`). |
 
-Every option is written either `--name value` or `--name=value`. The loop, size and tile values must be positive integers; invalid values, missing values and repeated options stop the program with an error, and so do unknown options (except in `starpu/` and `ttg/`, which ignore options they do not know). `-h`/`--help` prints the options. The tiled runtimes skip combinations where the problem size is not divisible by the tile count and stop with an error if no combination is left.
+Every option is written either `--name value` or `--name=value`. The loop, size and tile values must be positive integers; invalid values, missing values and repeated options stop the program with an error, and so do unknown options (except in `ttg/`, which passes options it does not know to PaRSEC). `-h`/`--help` prints the options. The tiled runtimes skip combinations where the problem size is not divisible by the tile count and stop with an error if no combination is left.
 
 ## Output
 
@@ -92,9 +92,9 @@ Results are appended to a text file in the working directory:
 runtimes_<runtime>_cholesky_<suffix>.txt
 ```
 
-The suffix encodes which dimension is swept: `tile_` if tiles vary, `size_` if size varies, followed by the loop count. The file uses `;`-separated columns: `threads;problem_size;tile_size;n_tiles` followed by one runtime column per mode. `threads` is the number of worker threads the runtime uses; `cpp_standard/` reports `std::thread::hardware_concurrency()`, because the standard library cannot query the CPU affinity mask.
+The suffix encodes which dimension is swept: `tile_` if tiles vary, `size_` if size varies, followed by the loop count. With `--placement none` (HPX, StarPU, TTG) a `noplace_` tag comes before the loop count. The file uses `;`-separated columns: `threads;problem_size;tile_size;n_tiles` followed by one runtime column per mode. `threads` is the number of worker threads the runtime uses; `cpp_standard/` reports `std::thread::hardware_concurrency()`, because the standard library cannot query the CPU affinity mask.
 
-The `reference/` binary reports a `lapacke` column plus a `plasma` column when built with `ENABLE_PLASMA=ON`, with `tile_size = problem_size` and `n_tiles = 1`, so its runtime files merge cleanly with the tiled benchmarks on the `problem_size` key.
+The `reference/` binary reports a `lapacke` column plus a `plasma` column when built with `ENABLE_PLASMA=ON`, with `tile_size = problem_size` and `n_tiles = 1`, so its runtime files merge cleanly with the tiled benchmarks on the `problem_size` key. PLASMA's own tile size (`--plasma_nb`, default 512) is not a column: for another value the file name gets an `nb<value>_` tag before the loop count.
 
 ## Formatting
 

@@ -67,23 +67,25 @@ if command -v spack &>/dev/null; then
   if [[ "$HOSTNAME" == "ipvs-epyc1" || "$HOSTNAME" == "ipvs-epyc2" ]]; then
     # Compiler
     select_toolchain
-    if [[ "$ENABLE_MKL" == "OFF" ]]; then
+    if [[ "$ENABLE_PLASMA" == "ON" ]]; then
+      # PLASMA uses 32-bit integers, so it needs (and brings) a non-ILP64 OpenBLAS; loading a second, ILP64
+      # OpenBLAS next to it would mix the two integer ABIs.
+      spack load plasma@24.8.7 ^openblas@0.3.34 threads=openmp ~ilp64 %gcc@16.2.0
+    elif [[ "$ENABLE_MKL" == "OFF" ]]; then
       # OpenBLAS built with OpenMP threading
       spack load openblas@0.3.34 threads=openmp ilp64=true %gcc@16.2.0
-    fi
-    if [[ "$ENABLE_PLASMA" == "ON" ]]; then
-      spack load plasma ^openblas@0.3.34 threads=openmp ~ilp64 %gcc@16.2.0
     fi
 
   elif [[ "$HOSTNAME" == "nasrin0" || "$HOSTNAME" == "nasrin1" ]]; then
     # Compiler
     select_toolchain
-    if [[ "$ENABLE_MKL" == "OFF" ]]; then
+    if [[ "$ENABLE_PLASMA" == "ON" ]]; then
+      # PLASMA uses 32-bit integers, so it needs (and brings) a non-ILP64 OpenBLAS; loading a second, ILP64
+      # OpenBLAS next to it would mix the two integer ABIs.
+      spack load plasma@24.8.7 ^openblas@0.3.34 threads=openmp ~ilp64 %gcc@16.2.0
+    elif [[ "$ENABLE_MKL" == "OFF" ]]; then
       # OpenBLAS built with OpenMP threading
       spack load openblas@0.3.34 threads=openmp ilp64=true %gcc@16.2.0
-    fi
-    if [[ "$ENABLE_PLASMA" == "ON" ]]; then
-      spack load plasma ^openblas@0.3.34 threads=openmp ~ilp64 %gcc@16.2.0
     fi
 
   else

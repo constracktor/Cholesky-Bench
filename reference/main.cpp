@@ -55,7 +55,7 @@ int main(int argc, char *argv[])
     // cmdline arguments
     std::size_t loop = 1;
     std::size_t size_start = 32, size_stop = 128;
-    std::size_t plasma_nb = 512;  // PLASMA tile size (only used when built with ENABLE_PLASMA)
+    std::size_t plasma_nb = 512;  // PLASMA tile size (only used when built with ENABLE_PLASMA; 512 is the default)
 
     std::vector<std::string> seen;
     for (int i = 1; i < argc; ++i)
@@ -141,6 +141,13 @@ int main(int argc, char *argv[])
     {
         runtime_file_path += std::string("size_");
     }
+#ifdef ENABLE_PLASMA
+    // PLASMA's tile size is not part of the output columns: results for another nb go to their own file
+    if (plasma_nb != 512)
+    {
+        runtime_file_path += std::string("nb") + std::to_string(plasma_nb) + std::string("_");
+    }
+#endif
     runtime_file_path += std::to_string(LOOP) + std::string(".txt");
     std::ofstream runtime_file;
     runtime_file.open(runtime_file_path, std::ios_base::app);

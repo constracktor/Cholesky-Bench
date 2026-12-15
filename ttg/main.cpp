@@ -177,7 +177,19 @@ int main(int argc, char *argv[])
     ttg::initialize(ttg_argc, ttg_argv.data(), nthreads > 0 ? static_cast<int>(nthreads) : -1);
     const bool is_root = (ttg::default_execution_context().rank() == 0);
 
-    const std::size_t reported_threads = (nthreads > 0) ? nthreads : physical_core_count();
+    // Report the workers PaRSEC actually started (PARSEC_MCA settings may override --threads)
+    std::size_t reported_threads = 0;
+    {
+        auto *context = ttg::default_execution_context().impl().context();
+        for (int vp = 0; vp < context->nb_vp; ++vp)
+        {
+            reported_threads += static_cast<std::size_t>(context->virtual_processes[vp]->nb_cores);
+        }
+    }
+    if (reported_threads == 0)
+    {
+        reported_threads = (nthreads > 0) ? nthreads : physical_core_count();
+    }
     if (is_root)
     {
         std::cout << "[ttg] workers=" << reported_threads << " placement=" << PLACEMENT << std::endl;

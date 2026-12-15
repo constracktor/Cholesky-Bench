@@ -126,4 +126,4 @@ make -j VERBOSE=1
 cd ..
 
 # Launch Example
-# OMP_NUM_THREADS=128 OMP_PROC_BIND=close OMP_PLACES=cores OMP_MAX_TASK_PRIORITY=16 ./build/cholesky_openmp --size_start 65536 --size_stop 65536  --tiles_start 4 --tiles_stop 1024 --loop 1
+# OMP_NUM_THREADS=128 OMP_PROC_BIND=spread,close OMP_PLACES=numa_domains OMP_MAX_TASK_PRIORITY=16 ./build/cholesky_openmp --size_start 65536 --size_stop 65536  --tiles_start 4 --tiles_stop 1024 --loop 1

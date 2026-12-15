@@ -63,3 +63,15 @@ jobs:
             exit 1
           fi
           echo "All residuals within tolerance."
+
+      - name: Build and run without computation
+        working-directory: cpp_standard
+        run: |
+          eval $(spack load --sh openblas@0.3.34 threads=none)
+          eval $(spack load --sh intel-tbb@2021.12.0)
+          cmake -B build-nocompute \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DDISABLE_COMPUTATION=ON
+          cmake --build build-nocompute -j$(nproc)
+          ./build-nocompute/cholesky_cpp_standard \
+            --size_start 64 --size_stop 64 --tiles_start 2 --tiles_stop 4 --loop 1

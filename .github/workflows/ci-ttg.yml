@@ -70,3 +70,38 @@ jobs:
             exit 1
           fi
           echo "All residuals within tolerance."
+
+      - name: Run without placement
+        working-directory: ttg
+        run: |
+          eval $(spack load --sh openmpi@5.0.10 boost@1.90.0+serialization openblas@0.3.34 threads=none)
+          rm -f runtimes_*noplace*.txt
+          ./build/cholesky_ttg \
+            --threads 2 --size_start 64 --size_stop 64 --tiles_start 2 --tiles_stop 4 --loop 1 --placement none \
+            2>stderr.txt | tee stdout.txt
+          cat stderr.txt
+          if grep -q "Validation warning" stderr.txt; then
+            echo "FAILED: residual exceeds tolerance"
+            exit 1
+          fi
+          if ! grep -q "\[validate\]" stdout.txt; then
+            echo "FAILED: no validation output found"
+            exit 1
+          fi
+          if ! ls runtimes_*noplace*.txt >/dev/null 2>&1; then
+            echo "FAILED: no noplace result file written"
+            exit 1
+          fi
+
+      - name: Build and run without computation
+        working-directory: ttg
+        run: |
+          eval $(spack load --sh openmpi@5.0.10 boost@1.90.0+serialization openblas@0.3.34 threads=none)
+          cmake -B build-nocompute \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DDISABLE_COMPUTATION=ON \
+            -DCMAKE_DISABLE_FIND_PACKAGE_Doxygen=ON \
+            -DBUILD_TESTING=OFF
+          cmake --build build-nocompute -j$(nproc)
+          ./build-nocompute/cholesky_ttg \
+            --threads 2 --size_start 64 --size_stop 64 --tiles_start 2 --tiles_stop 4 --loop 1

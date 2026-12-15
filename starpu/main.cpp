@@ -11,6 +11,7 @@
 #include "validate.hpp"
 #endif
 
+#include <algorithm>
 #include <cctype>
 #include <cstdlib>
 #include <exception>
@@ -20,6 +21,7 @@
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <vector>
 
 namespace
 {
@@ -83,6 +85,32 @@ std::size_t arg_value(int argc, char **argv, const std::string &name, std::size_
         std::exit(1);
     }
 }
+
+// Every argument must be a known "--name value" or "--name=value" option.
+void reject_unknown_args(int argc, char **argv)
+{
+    static const std::vector<std::string> known = { "--loop",       "--size_start", "--size_stop", "--tiles_start",
+                                                    "--tiles_stop", "--threads",    "--placement" };
+    for (int i = 1; i < argc; ++i)
+    {
+        const std::string arg = argv[i];
+        if (arg.rfind("--", 0) != 0)
+        {
+            std::cerr << "Unexpected argument: '" << arg << "'" << std::endl;
+            std::exit(1);
+        }
+        const std::string name = arg.substr(0, arg.find('='));
+        if (std::find(known.begin(), known.end(), name) == known.end())
+        {
+            std::cerr << "Unknown option: " << name << std::endl;
+            std::exit(1);
+        }
+        if (name == arg)
+        {
+            ++i;  // skip the value (a missing one is reported by find_arg)
+        }
+    }
+}
 }  // namespace
 
 int main(int argc, char *argv[])
@@ -100,6 +128,7 @@ int main(int argc, char *argv[])
             return 0;
         }
     }
+    reject_unknown_args(argc, argv);
     const std::size_t LOOP = arg_value(argc, argv, "--loop", 1);
 
     const std::size_t START_SIZE = arg_value(argc, argv, "--size_start", 32);
