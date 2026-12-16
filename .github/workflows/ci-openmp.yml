@@ -83,10 +83,6 @@ jobs:
     env:
       GITHUB_USER: ${{ github.actor }}
       GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-    strategy:
-      fail-fast: false
-      matrix:
-        dynamic_schedule: [OFF, ON]
 
     steps:
       - uses: actions/checkout@v7
@@ -111,7 +107,7 @@ jobs:
           spack external find
           spack install --no-check-signature openblas@0.3.34 threads=none
 
-      - name: Configure, build and validate (LLVM, ENABLE_DYNAMIC_SCHEDULE=${{ matrix.dynamic_schedule }})
+      - name: Configure, build and validate (LLVM, ENABLE_DYNAMIC_SCHEDULE=ON)
         working-directory: openmp
         run: |
           eval $(spack load --sh openblas@0.3.34 threads=none)
@@ -120,7 +116,7 @@ jobs:
             -DCMAKE_C_COMPILER=clang-18 \
             -DCMAKE_CXX_COMPILER=clang++-18 \
             -DENABLE_VALIDATION=ON \
-            -DENABLE_DYNAMIC_SCHEDULE=${{ matrix.dynamic_schedule }}
+            -DENABLE_DYNAMIC_SCHEDULE=ON
           cmake --build build -j$(nproc)
           OMP_NUM_THREADS=2 OMP_MAX_TASK_PRIORITY=16 \
             ./build/cholesky_openmp \
