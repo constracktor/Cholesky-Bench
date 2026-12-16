@@ -7,7 +7,7 @@ A non-tiled parallel baseline for the tiled runtimes.
 | Mode | Description |
 |------|-------------|
 | `lapacke` | Single `LAPACKE_dpotrf` call on the full matrix; no tiling. Parallelism is delegated entirely to a threaded BLAS (OpenBLAS built with `threads=openmp`, or threaded Intel oneMKL via `ENABLE_MKL=ON`). Enabled by default; disable with `ENABLE_LAPACKE=OFF`. |
-| `plasma` | Single `plasma_dpotrf` call on the full matrix (PLASMA's high-level synchronous API). PLASMA does its own tiled, OpenMP-task-based parallel Cholesky internally; the tile size is set with `--plasma_nb` (default 512; PLASMA's own default of 256 is about 1.4 to 1.6 times slower on 128 cores). Built only when `ENABLE_PLASMA=ON`. |
+| `plasma` | Single `plasma_dpotrf` call on the full matrix (PLASMA's high-level synchronous API). PLASMA does its own tiled, OpenMP-task-based parallel Cholesky internally; the tile size is set with `--plasma_nb`. Built only when `ENABLE_PLASMA=ON`. |
 
 The `lapacke` mode isolates the contribution of vendor-provided dense-LA parallelism, and the `plasma` mode adds a tiled-parallel competitor that uses the same OpenMP runtime as the in-house variants.
 
@@ -58,7 +58,7 @@ sbatch run.sh   # sweeps N=1024..65536 (see PLASMA boundary note)
 
 ## PLASMA descriptor int32 overflow
 
-PLASMA 24.8.7's `plasma_desc_*_create()` routines compute their tile-storage size as `int * int` before casting to `size_t`, which silently overflows once the padded triangular tile-area exceeds `INT32_MAX`. The boundary is at `N=65280`: it is the largest size that works with `nb=256` and with the default `--plasma_nb 512` (residual 4e-16 at 65280), while `N=65536` fails inside PLASMA (`info=-104`) for `nb=512` and `nb=1024`.
+PLASMA 24.8.7's `plasma_desc_*_create()` routines compute their tile-storage size as `int * int` before casting to `size_t`, which silently overflows once the padded triangular tile-area exceeds `INT32_MAX`. The boundary is at `N=65280`: it is the largest size that works with `nb=256` and with the default `--plasma_nb 512`, while `N=65536` fails inside PLASMA (`info=-104`) for `nb=512` and `nb=1024`.
 
 The benchmark handles this transparently:
 
