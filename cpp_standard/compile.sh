@@ -54,14 +54,7 @@ if command -v spack &>/dev/null; then
   # Get current hostname
   HOSTNAME=$(hostname -s)
 
-  if [[ "$HOSTNAME" == "ipvs-epyc1" ]]; then
-    module load gcc/16.2.0
-    export CC=gcc
-    export CXX=g++
-    spack load openblas@0.3.34 threads=none %gcc@16.2.0
-    spack load intel-tbb@2021.12.0 %gcc@16.2.0
-
-  elif [[ "$HOSTNAME" == "nasrin0" || "$HOSTNAME" == "nasrin1" ]]; then
+  if [[ "$HOSTNAME" == "nasrin0" || "$HOSTNAME" == "nasrin1" ]]; then
     module load gcc/16.2.0
     export CC=gcc
     export CXX=g++
