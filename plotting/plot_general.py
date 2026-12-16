@@ -99,18 +99,19 @@ def set_style():
     matplotlib.rcParams.update({"lines.linewidth": 2})
 
 
-def has_rows(path):
-    """False if the file has no row under its first header: empty, or a run that wrote its header and then failed
-    (the same rule as in plot_object, which reads only the runs with the first header)."""
+def read_runs(path):
+    """(header, rows) of a result file. A file that was appended to repeats the header line for every run, and runs
+    may have different columns: only the rows under the first header line are read. Empty file: (None, [])."""
     with open(path) as f:
         lines = [line.strip() for line in f if line.strip()]
+    rows = []
     current = None
     for line in lines:
         if line.startswith(NON_MODE_COLUMNS[0]):
             current = line
         elif current == lines[0]:
-            return True
-    return False
+            rows.append(line)
+    return (lines[0] if lines else None), rows
 
 
 def find_reference_file(data_dirs):
@@ -121,7 +122,7 @@ def find_reference_file(data_dirs):
         for sub in ("", "reference"):
             candidates += glob.glob(os.path.join(directory, sub, "runtimes_reference_cholesky_*.txt"))
     regex = re.compile(r"cholesky_(size_)?\d+\.txt$")
-    candidates = [c for c in candidates if regex.search(c) and has_rows(c)]
+    candidates = [c for c in candidates if regex.search(c) and read_runs(c)[1]]
     # a size sweep beats a single size, then the newest
     return max(candidates, key=lambda c: ("_size_" in os.path.basename(c), os.path.getmtime(c))) if candidates else None
 
@@ -145,7 +146,7 @@ def find_result_files(kind, data_dirs, placement=""):
                 candidates += glob.glob(os.path.join(directory, sub, pattern))
         # "tile" must not match "tile_size": the suffix after kind is the loop count only
         regex = re.compile(r"cholesky_%s_%s(\d+)\.txt$" % (kind, infix))
-        candidates = [c for c in candidates if regex.search(c) and has_rows(c)]
+        candidates = [c for c in candidates if regex.search(c) and read_runs(c)[1]]
         if candidates:
             found[runtime] = max(candidates, key=os.path.getmtime)
     return found
@@ -167,18 +168,8 @@ class plot_object:
         self.filepath = filepath
         self.mode = mode
         self.metric = metric
-        # A file that was appended to repeats the header line for every run, and runs may have different columns.
-        # Only the runs with the same header as the first line are read.
-        with open(filepath) as f:
-            lines = [line.strip() for line in f if line.strip()]
-        self.header = lines[0].split(";")
-        rows = []
-        current = None
-        for line in lines:
-            if line.startswith(NON_MODE_COLUMNS[0]):
-                current = line
-            elif current == lines[0]:
-                rows.append(line)
+        header, rows = read_runs(filepath)
+        self.header = header.split(";")
         raw = np.atleast_2d(np.genfromtxt(rows, delimiter=";", dtype=float))
         self.modes = [h for h in self.header if h not in NON_MODE_COLUMNS]
         # group repetitions

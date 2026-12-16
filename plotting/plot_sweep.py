@@ -98,82 +98,62 @@ def finish(ax, axis, fixed, x, metric, ymax):
         ax2.set_xlabel("Tile size in $2^x$")
 
 
+def draw_runtime(ax, data_sets, runtime, axis, fixed):
+    """All modes of one runtime; of the runs without placement only the modes that depend on it. Returns the x values."""
+    marker = RUNTIMES[runtime][2]
+    x = []
+    for noplace in (False, True):
+        data = data_sets.get((runtime, noplace))
+        if data is None:
+            continue
+        idx = select(data, axis, fixed)
+        for i, name in enumerate(data.modes):
+            if len(idx) == 0 or noplace and MODE_ALIASES.get(name, name) not in PLACED_MODES:
+                continue
+            mode_label, mode_color, mode_line = mode_style(name, i)
+            x += list(draw(ax, data, name, idx, axis, fmt=marker + mode_line, c=mode_color,
+                           mfc="white" if noplace else None,
+                           label=mode_label + (" (no placement)" if noplace else "")))
+    return x
+
+
 def plot_sweep(kind, axis, data_dirs, mode, metric="flops", ymax=None):
     set_style()
     prefix = kind if metric == "flops" else kind + "_runtime"
-    files = find_result_files(kind, data_dirs)
-    noplace_files = find_result_files(kind, data_dirs, "noplace")
-    if not files and not noplace_files:
+    # (runtime, noplace): data, the runs with tile placement first
+    data_sets = {
+        (runtime, noplace): plot_object(path, mode=mode, metric=metric)
+        for noplace in (False, True)
+        for runtime, path in find_result_files(kind, data_dirs, "noplace" if noplace else "").items()
+    }
+    if not data_sets:
         print("no %s result files found in %s" % (kind, ", ".join(data_dirs)))
         return
-    data_sets = {r: plot_object(p, mode=mode, metric=metric) for r, p in files.items()}
-    noplace_sets = {r: plot_object(p, mode=mode, metric=metric) for r, p in noplace_files.items()}
     ref_path = find_reference_file(data_dirs)
     ref = plot_object(ref_path, mode=mode, metric=metric) if ref_path else None
-    fixed_all = sorted({v for d in [*data_sets.values(), *noplace_sets.values()] for v in fixed_values(d, axis)})
-    for fixed in fixed_all:
+    for fixed in sorted({v for d in data_sets.values() for v in fixed_values(d, axis)}):
         tag = "%d" % fixed
-        best = {}
         figures = []  # (figure, axes, file name), saved together with a common y limit
         for runtime in RUNTIMES:
-            data = data_sets.get(runtime)
-            nodata = noplace_sets.get(runtime)
-            idx = select(data, axis, fixed) if data is not None else []
-            noidx = select(nodata, axis, fixed) if nodata is not None else []
-            if len(idx) == 0 and len(noidx) == 0:
-                continue
-            label, color, marker = RUNTIMES[runtime]
-            # all modes of this runtime
             fig, ax = plt.subplots(figsize=(8, 6))
-            x = []
-            if len(idx) > 0:
-                for i, name in enumerate(data.modes):
-                    mode_label, mode_color, mode_line = mode_style(name, i)
-                    x += list(draw(
-                        ax,
-                        data,
-                        name,
-                        idx,
-                        axis,
-                        fmt=marker + mode_line,
-                        c=mode_color,
-                        label=mode_label,
-                    ))
-            if len(noidx) > 0:
-                for i, name in enumerate(nodata.modes):
-                    if MODE_ALIASES.get(name, name) not in PLACED_MODES:
-                        continue
-                    mode_label, mode_color, mode_line = mode_style(name, i)
-                    x += list(draw(
-                        ax,
-                        nodata,
-                        name,
-                        noidx,
-                        axis,
-                        fmt=marker + mode_line,
-                        c=mode_color,
-                        mfc="white",
-                        label=mode_label + " (no placement)",
-                    ))
+            x = draw_runtime(ax, data_sets, runtime, axis, fixed)
             if not x:
                 plt.close(fig)
                 continue
+            threads = (data_sets.get((runtime, False)) or data_sets[(runtime, True)]).threads
             draw_reference(ax, ref, axis, fixed, x)
             finish(ax, axis, fixed, x, metric, ymax)
-            ax.set_title("%s, %s %s, %d threads" % (label, FIXED[axis], tag, (data if data is not None else nodata).threads), fontsize=14)
+            ax.set_title("%s, %s %s, %d threads" % (RUNTIMES[runtime][0], FIXED[axis], tag, threads), fontsize=14)
             legend_below(fig, ax, 2)
             figures.append((fig, ax, "%s_%s_%s.pdf" % (prefix, runtime, tag)))
-            # best mode per sweep point for the comparison
-            winner = best_modes(data, idx, metric) if len(idx) else None
+        best = {}  # (runtime, noplace): (data, idx, index of the best mode per sweep point)
+        for (runtime, noplace), data in data_sets.items():
+            idx = select(data, axis, fixed)
+            winner = best_modes(data, idx, metric, noplace)
             if winner is not None:
-                best[(runtime, False)] = (data, idx, winner)
-        for runtime, nodata in noplace_sets.items():
-            noidx = select(nodata, axis, fixed)
-            winner = best_modes(nodata, noidx, metric, placed_only=True) if len(noidx) else None
-            if winner is not None:
-                best[(runtime, True)] = (nodata, noidx, winner)
+                best[(runtime, noplace)] = (data, idx, winner)
         if len({runtime for runtime, _ in best}) >= 2:
-            figures.append(best_figure(best, ref, axis, fixed, tag, metric, ymax, prefix))
+            figures.append(best_figure(best, ref, axis, fixed, metric, ymax, prefix))
         save_common(figures, axis, metric, ymax)
 
 
@@ -190,7 +170,8 @@ def best_modes(data, idx, metric, placed_only=False):
     return np.argmin(np.where(np.isnan(table), np.inf, table), axis=0)
 
 
-def best_figure(best, ref, axis, fixed, tag, metric, ymax, prefix):
+def best_figure(best, ref, axis, fixed, metric, ymax, prefix):
+    tag = "%d" % fixed
     fig, ax = plt.subplots(figsize=(8, 6))
     xs = []
     for (runtime, noplace), (data, idx, winner) in best.items():
