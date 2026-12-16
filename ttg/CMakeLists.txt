@@ -81,8 +81,7 @@ if(BUILD_CORE)
     FetchContent_MakeAvailable(ttg)
   endif()
 
-  # hwloc (PaRSEC already requires it) is used to count the physical cores and
-  # to interleave the tile pages over the NUMA nodes. Use pkg-config since
+  # hwloc (PaRSEC already requires it) is used to count the physical cores. Use pkg-config since
   # FindHWLOC.cmake lives inside PaRSEC's FetchContent tree and does not
   # propagate to our scope.
   find_package(PkgConfig REQUIRED)

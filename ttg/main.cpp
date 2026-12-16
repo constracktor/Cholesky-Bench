@@ -105,9 +105,9 @@ int main(int argc, char *argv[])
         const std::string arg = argv[i];
         if (arg == "-h" || arg == "--help")
         {
-            std::cout << "Usage: " << argv[0]
-                      << " [--loop N] [--size_start N] [--size_stop N] [--tiles_start N] [--tiles_stop N] [--threads N]"
-                         " [--placement interleave|none]\n";
+            std::cout
+                << "Usage: " << argv[0]
+                << " [--loop N] [--size_start N] [--size_stop N] [--tiles_start N] [--tiles_stop N] [--threads N]\n";
             return 0;
         }
     }
@@ -123,20 +123,9 @@ int main(int argc, char *argv[])
 
     const std::size_t nthreads = arg_value(argc, argv, "--threads", 0, true);  // 0: let the runtime decide
 
-    // Tile memory placement: interleave (tile pages spread over all NUMA nodes) or none (pages stay on the NUMA node
-    // of the generating thread)
-    const char *placement_arg = find_arg(argc, argv, "--placement");
-    const std::string PLACEMENT = placement_arg ? placement_arg : "interleave";
-    if (PLACEMENT != "interleave" && PLACEMENT != "none")
-    {
-        std::cerr << "Unknown --placement '" << PLACEMENT << "' (expected interleave or none)" << std::endl;
-        return 1;
-    }
-    const bool INTERLEAVE = PLACEMENT == "interleave";
-
     // Pass all other args to TTG's parser.
-    static const std::vector<std::string> own_args = { "--threads",     "--loop",       "--size_start", "--size_stop",
-                                                       "--tiles_start", "--tiles_stop", "--placement" };
+    static const std::vector<std::string> own_args = { "--threads",   "--loop",        "--size_start",
+                                                       "--size_stop", "--tiles_start", "--tiles_stop" };
     std::vector<char *> ttg_argv = { argv[0] };
     for (int i = 1; i < argc; ++i)
     {
@@ -192,7 +181,7 @@ int main(int argc, char *argv[])
     }
     if (is_root)
     {
-        std::cout << "[ttg] workers=" << reported_threads << " placement=" << PLACEMENT << std::endl;
+        std::cout << "[ttg] workers=" << reported_threads << std::endl;
     }
 
     // print and write results
@@ -205,10 +194,6 @@ int main(int argc, char *argv[])
     if (START_SIZE != STOP_SIZE)
     {
         runtime_file_path += std::string("size_");
-    }
-    if (!INTERLEAVE)
-    {
-        runtime_file_path += std::string("noplace_");
     }
     runtime_file_path += std::to_string(LOOP) + std::string(".txt");
     std::ofstream runtime_file;
@@ -252,7 +237,7 @@ int main(int argc, char *argv[])
                 ///////////////////////////////////////////////////////////////////////////
                 // TTG dataflow (asynchronous)
                 {
-                    auto tiled_matrix = gen_tiled_matrix(size, n_tiles, INTERLEAVE);
+                    auto tiled_matrix = gen_tiled_matrix(size, n_tiles);
                     auto cholesky_cpu = cpu::cholesky_flow(tiled_matrix);
 
                     header += ";flow";
@@ -269,7 +254,7 @@ int main(int argc, char *argv[])
                 ///////////////////////////////////////////////////////////////////////////
                 // TTG tasks with a fence after each phase
                 {
-                    auto tiled_matrix = gen_tiled_matrix(size, n_tiles, INTERLEAVE);
+                    auto tiled_matrix = gen_tiled_matrix(size, n_tiles);
                     auto cholesky_cpu = cpu::cholesky_flow_sync(tiled_matrix);
 
                     header += ";flow_sync";

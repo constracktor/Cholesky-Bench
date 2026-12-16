@@ -7,55 +7,14 @@
 #include "tile_generation.hpp"
 
 #include <cassert>
-#include <optional>
 #include <ttg.h>
 #include <ttg/util/multiindex.h>
 #include <tuple>
 #include <vector>
 
 #ifndef DISABLE_COMPUTATION
-#include <hwloc.h>
 #include <random>
 #endif
-
-namespace
-{
-#ifndef DISABLE_COMPUTATION
-// Spread the pages of the tile storage round-robin over all NUMA nodes while the tiles are generated. The memory
-// policy is per thread, so every generating task sets it on its own worker thread (apply) and restores the default
-// before it ends (reset). Without this (--placement none) every page lands on the NUMA node of the worker that first
-// touches it. If the memory policy cannot be set (e.g. no NUMA support), it is ignored.
-struct InterleavePolicy
-{
-    InterleavePolicy()
-    {
-        hwloc_topology_init(&topo);
-        hwloc_topology_load(topo);
-    }
-
-    ~InterleavePolicy() { hwloc_topology_destroy(topo); }
-
-    InterleavePolicy(const InterleavePolicy &) = delete;
-    InterleavePolicy &operator=(const InterleavePolicy &) = delete;
-
-    void apply() const { set(HWLOC_MEMBIND_INTERLEAVE); }
-
-    void reset() const { set(HWLOC_MEMBIND_DEFAULT); }
-
-  private:
-    void set(hwloc_membind_policy_t policy) const
-    {
-        hwloc_set_membind(
-            topo, hwloc_topology_get_topology_nodeset(topo), policy, HWLOC_MEMBIND_THREAD | HWLOC_MEMBIND_BYNODESET);
-    }
-
-    hwloc_topology_t topo;
-};
-#else
-struct InterleavePolicy
-{ };
-#endif
-}  // namespace
 
 std::vector<double> gen_tile(std::size_t row, std::size_t col, std::size_t N, std::size_t n_tiles)
 {
@@ -112,15 +71,8 @@ std::vector<double> gen_tile(std::size_t row, std::size_t col, std::size_t N, st
 #endif
 }
 
-Tiled_vector_matrix gen_tiled_matrix(std::size_t problem_size, std::size_t n_tiles, bool interleave)
+Tiled_vector_matrix gen_tiled_matrix(std::size_t problem_size, std::size_t n_tiles)
 {
-    // Memory policy for the tile pages: interleaved over the NUMA nodes or the default (first touch)
-    std::optional<InterleavePolicy> numa_interleave;
-    if (interleave)
-    {
-        numa_interleave.emplace();
-    }
-    const InterleavePolicy *policy = numa_interleave ? &*numa_interleave : nullptr;
     // Tiled data structure
     Tiled_vector_matrix tiled_matrix;
     // Preallocate memory
@@ -129,22 +81,13 @@ Tiled_vector_matrix gen_tiled_matrix(std::size_t problem_size, std::size_t n_til
 #ifdef DISABLE_COMPUTATION
     // No-op path: leave all inner vectors empty.
     (void) problem_size;
-    (void) policy;
 #else
     std::size_t tile_size = problem_size / n_tiles;
     // TTG tasks generate the tiles in parallel on the PaRSEC workers (first touch).
-    auto generate = [&tiled_matrix, tile_size, n_tiles, policy](const ttg::MultiIndex<2> &key, std::tuple<> &out)
+    auto generate = [&tiled_matrix, tile_size, n_tiles](const ttg::MultiIndex<2> &key, std::tuple<> &out)
     {
         (void) out;
-        if (policy)
-        {
-            policy->apply();
-        }
         tiled_matrix[key[0] * n_tiles + key[1]] = gen_tile(key[0], key[1], tile_size, n_tiles);
-        if (policy)
-        {
-            policy->reset();
-        }
     };
     auto op_generate = ttg::make_tt<ttg::MultiIndex<2>>(generate, ttg::edges(), ttg::edges(), "Generate tile");
     const bool connected = ttg::make_graph_executable(op_generate.get());
