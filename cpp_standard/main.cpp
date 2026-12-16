@@ -12,8 +12,10 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
+#include <exception>
 #include <fstream>
 #include <iostream>
+#include <map>
 #include <new>
 #include <stdexcept>
 #include <string>
@@ -24,117 +26,70 @@
 namespace
 {
 
-// Minimal command-line parser. Accepts both
-// "--key value" and "--key=value" spellings for the options below.
-struct Options
+// "--name value" or "--name=value" for every name in `known`; -h/--help prints `usage`.
+// Any other argument, a missing value or a repeated option ends the program.
+std::map<std::string, std::string>
+parse_args(int argc, char *argv[], const std::vector<std::string> &known, const std::string &usage)
 {
-    std::size_t loop = 1;
-    std::size_t size_start = 32;
-    std::size_t size_stop = 128;
-    std::size_t tiles_start = 16;
-    std::size_t tiles_stop = 32;
-};
-
-[[noreturn]] void usage_and_exit(const char *prog, int code)
-{
-    (code == 0 ? std::cout : std::cerr)
-        << "Usage: " << prog << " [options]\n"
-        << "  --loop=N          Number of repetitions (default 1)\n"
-        << "  --size_start=N    Start problem size (default 32)\n"
-        << "  --size_stop=N     Stop problem size (default 128)\n"
-        << "  --tiles_start=N   Start tiles per dimension (default 16)\n"
-        << "  --tiles_stop=N    Stop tiles per dimension (default 32)\n";
-    std::exit(code);
-}
-
-std::size_t parse_size(const std::string &key, const std::string &val, const char *prog)
-{
-    try
-    {
-        std::size_t pos = 0;
-        auto value = static_cast<std::size_t>(std::stoull(val, &pos));
-        if (value == 0 || value > (std::size_t(1) << 40) || pos != val.size()
-            || !std::isdigit(static_cast<unsigned char>(val[0])))
-        {
-            throw std::invalid_argument("zero");
-        }
-        return value;
-    }
-    catch (const std::exception &)
-    {
-        std::cerr << "Invalid value for --" << key << ": '" << val << "'\n";
-        usage_and_exit(prog, 1);
-    }
-}
-
-Options parse_args(int argc, char *argv[])
-{
-    Options opt;
-    std::vector<std::string> seen;
+    std::map<std::string, std::string> args;
     for (int i = 1; i < argc; ++i)
     {
-        std::string arg = argv[i];
+        const std::string arg = argv[i];
+        const std::string name = arg.substr(0, arg.find('='));
+        std::string error;
         if (arg == "-h" || arg == "--help")
         {
-            usage_and_exit(argv[0], 0);
+            std::cout << "Usage: " << argv[0] << " " << usage << "\n";
+            std::exit(0);
         }
-        if (arg.rfind("--", 0) != 0)
+        if (std::find(known.begin(), known.end(), name) == known.end())
         {
-            std::cerr << "Unexpected argument: '" << arg << "'\n";
-            usage_and_exit(argv[0], 1);
+            error = arg.rfind("--", 0) == 0 ? "Unknown option: " + name : "Unexpected argument: '" + arg + "'";
         }
-        // Split "--key=value"; otherwise consume the next argv as the value.
-        std::string key, val;
-        auto eq = arg.find('=');
-        if (eq != std::string::npos)
+        else if (name == arg && i + 1 >= argc)
         {
-            key = arg.substr(2, eq - 2);
-            val = arg.substr(eq + 1);
+            error = "Missing value for " + name;
         }
-        else
+        else if (args.count(name))
         {
-            key = arg.substr(2);
-            if (i + 1 >= argc)
-            {
-                std::cerr << "Missing value for --" << key << "\n";
-                usage_and_exit(argv[0], 1);
-            }
-            val = argv[++i];
+            error = "Repeated option: " + name;
         }
-        if (std::find(seen.begin(), seen.end(), key) != seen.end())
+        if (!error.empty())
         {
-            std::cerr << "Repeated option: --" << key << "\n";
-            usage_and_exit(argv[0], 1);
+            std::cerr << error << std::endl;
+            std::exit(1);
         }
-        seen.push_back(key);
-
-        if (key == "loop")
-        {
-            opt.loop = parse_size(key, val, argv[0]);
-        }
-        else if (key == "size_start")
-        {
-            opt.size_start = parse_size(key, val, argv[0]);
-        }
-        else if (key == "size_stop")
-        {
-            opt.size_stop = parse_size(key, val, argv[0]);
-        }
-        else if (key == "tiles_start")
-        {
-            opt.tiles_start = parse_size(key, val, argv[0]);
-        }
-        else if (key == "tiles_stop")
-        {
-            opt.tiles_stop = parse_size(key, val, argv[0]);
-        }
-        else
-        {
-            std::cerr << "Unknown option: --" << key << "\n";
-            usage_and_exit(argv[0], 1);
-        }
+        args[name] = name == arg ? argv[++i] : arg.substr(name.size() + 1);
     }
-    return opt;
+    return args;
+}
+
+// Positive integer (0 too if allow_zero), whole string, at most 2^40; anything else ends the program.
+std::size_t to_size(const std::map<std::string, std::string> &args,
+                    const std::string &name,
+                    std::size_t fallback,
+                    bool allow_zero = false)
+{
+    const auto it = args.find(name);
+    if (it == args.end())
+    {
+        return fallback;
+    }
+    const std::string &val = it->second;
+    std::size_t pos = 0, value = 0;
+    try
+    {
+        value = std::stoull(val, &pos);
+    }
+    catch (const std::exception &)
+    { }
+    if (pos == 0 || pos != val.size() || !std::isdigit(static_cast<unsigned char>(val[0]))
+        || (value == 0 && !allow_zero) || value > (std::size_t(1) << 40))
+    {
+        std::cerr << "Invalid value for " << name << ": '" << val << "'" << std::endl;
+        std::exit(1);
+    }
+    return value;
 }
 
 }  // namespace
@@ -143,17 +98,21 @@ int main(int argc, char *argv[])
 {
     ///////////////////////////////////////////////////////////////////////////
     // cmdline arguments
-    const Options opt = parse_args(argc, argv);
+    const auto args =
+        parse_args(argc,
+                   argv,
+                   { "--loop", "--size_start", "--size_stop", "--tiles_start", "--tiles_stop" },
+                   "[--loop N] [--size_start N] [--size_stop N] [--tiles_start N] [--tiles_stop N]");
     ///////////////////////////////////////////////////////////////////////////
     // configuration
-    const std::size_t LOOP = opt.loop;
+    const std::size_t LOOP = to_size(args, "--loop", 1);
 
-    const std::size_t START_SIZE = opt.size_start;
-    const std::size_t STOP_SIZE = opt.size_stop;
+    const std::size_t START_SIZE = to_size(args, "--size_start", 32);
+    const std::size_t STOP_SIZE = to_size(args, "--size_stop", 128);
     const std::size_t STEP_SIZE = 2;
 
-    const std::size_t START_TILES = opt.tiles_start;
-    const std::size_t STOP_TILES = opt.tiles_stop;
+    const std::size_t START_TILES = to_size(args, "--tiles_start", 16);
+    const std::size_t STOP_TILES = to_size(args, "--tiles_stop", 32);
     const std::size_t STEP_TILES = 2;
 
     // The task modes start one std::async task per tile operation (one OS thread each with libstdc++); above this

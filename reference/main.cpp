@@ -20,6 +20,7 @@
 #include <fstream>
 #include <iostream>
 #include <limits>
+#include <map>
 #include <omp.h>
 #include <stdexcept>
 #include <string>
@@ -27,25 +28,70 @@
 
 namespace
 {
-// Positive integer, whole string; anything else ends the program.
-std::size_t parse_size(const std::string &key, const std::string &val)
+// "--name value" or "--name=value" for every name in `known`; -h/--help prints `usage`.
+// Any other argument, a missing value or a repeated option ends the program.
+std::map<std::string, std::string>
+parse_args(int argc, char *argv[], const std::vector<std::string> &known, const std::string &usage)
 {
+    std::map<std::string, std::string> args;
+    for (int i = 1; i < argc; ++i)
+    {
+        const std::string arg = argv[i];
+        const std::string name = arg.substr(0, arg.find('='));
+        std::string error;
+        if (arg == "-h" || arg == "--help")
+        {
+            std::cout << "Usage: " << argv[0] << " " << usage << "\n";
+            std::exit(0);
+        }
+        if (std::find(known.begin(), known.end(), name) == known.end())
+        {
+            error = arg.rfind("--", 0) == 0 ? "Unknown option: " + name : "Unexpected argument: '" + arg + "'";
+        }
+        else if (name == arg && i + 1 >= argc)
+        {
+            error = "Missing value for " + name;
+        }
+        else if (args.count(name))
+        {
+            error = "Repeated option: " + name;
+        }
+        if (!error.empty())
+        {
+            std::cerr << error << std::endl;
+            std::exit(1);
+        }
+        args[name] = name == arg ? argv[++i] : arg.substr(name.size() + 1);
+    }
+    return args;
+}
+
+// Positive integer (0 too if allow_zero), whole string, at most 2^40; anything else ends the program.
+std::size_t to_size(const std::map<std::string, std::string> &args,
+                    const std::string &name,
+                    std::size_t fallback,
+                    bool allow_zero = false)
+{
+    const auto it = args.find(name);
+    if (it == args.end())
+    {
+        return fallback;
+    }
+    const std::string &val = it->second;
+    std::size_t pos = 0, value = 0;
     try
     {
-        std::size_t pos = 0;
-        auto value = static_cast<std::size_t>(std::stoull(val, &pos));
-        if (value == 0 || value > (std::size_t(1) << 40) || pos != val.size()
-            || !std::isdigit(static_cast<unsigned char>(val[0])))
-        {
-            throw std::invalid_argument("not a positive integer");
-        }
-        return value;
+        value = std::stoull(val, &pos);
     }
     catch (const std::exception &)
+    { }
+    if (pos == 0 || pos != val.size() || !std::isdigit(static_cast<unsigned char>(val[0]))
+        || (value == 0 && !allow_zero) || value > (std::size_t(1) << 40))
     {
-        std::cerr << "Invalid value for --" << key << ": '" << val << "'" << std::endl;
+        std::cerr << "Invalid value for " << name << ": '" << val << "'" << std::endl;
         std::exit(1);
     }
+    return value;
 }
 }  // namespace
 
@@ -53,85 +99,25 @@ int main(int argc, char *argv[])
 {
     ///////////////////////////////////////////////////////////////////////////
     // cmdline arguments
-    std::size_t loop = 1;
-    std::size_t size_start = 32, size_stop = 128;
-    std::size_t plasma_nb = 512;  // PLASMA tile size (only used when built with ENABLE_PLASMA; 512 is the default)
-
-    std::vector<std::string> seen;
-    for (int i = 1; i < argc; ++i)
+    const auto args =
+        parse_args(argc,
+                   argv,
+                   { "--loop", "--size_start", "--size_stop", "--plasma_nb", "--tiles_start", "--tiles_stop" },
+                   "[--loop N] [--size_start N] [--size_stop N] [--plasma_nb N]");
+    const std::size_t plasma_nb = to_size(args, "--plasma_nb", 512);  // PLASMA tile size (only used with ENABLE_PLASMA)
+    if (plasma_nb > 65'536)
     {
-        std::string arg = argv[i];
-        if (arg == "-h" || arg == "--help")
-        {
-            std::cout << "Usage: " << argv[0] << " [--loop N] [--size_start N] [--size_stop N] [--plasma_nb N]\n";
-            return 0;
-        }
-        if (arg.rfind("--", 0) != 0)
-        {
-            std::cerr << "Unexpected argument: '" << arg << "'" << std::endl;
-            return 1;
-        }
-        // "--key=value" or "--key value"
-        std::string key = arg.substr(2), val;
-        auto eq = key.find('=');
-        if (eq != std::string::npos)
-        {
-            val = key.substr(eq + 1);
-            key = key.substr(0, eq);
-        }
-        else
-        {
-            if (i + 1 >= argc)
-            {
-                std::cerr << "Missing value for --" << key << std::endl;
-                return 1;
-            }
-            val = argv[++i];
-        }
-        if (std::find(seen.begin(), seen.end(), key) != seen.end())
-        {
-            std::cerr << "Repeated option: --" << key << std::endl;
-            return 1;
-        }
-        seen.push_back(key);
-
-        if (key == "loop")
-        {
-            loop = parse_size(key, val);
-        }
-        else if (key == "size_start")
-        {
-            size_start = parse_size(key, val);
-        }
-        else if (key == "size_stop")
-        {
-            size_stop = parse_size(key, val);
-        }
-        else if (key == "plasma_nb")
-        {
-            plasma_nb = parse_size(key, val);
-            if (plasma_nb > 65'536)
-            {
-                std::cerr << "Invalid value for --plasma_nb: '" << val << "' (at most 65536)" << std::endl;
-                return 1;
-            }
-        }
-        else if (key == "tiles_start" || key == "tiles_stop")
-        {
-            parse_size(key, val);  // accepted and ignored: no tiling axis
-        }
-        else
-        {
-            std::cerr << "Unknown option: --" << key << std::endl;
-            return 1;
-        }
+        std::cerr << "Invalid value for --plasma_nb: '" << plasma_nb << "' (at most 65536)" << std::endl;
+        return 1;
     }
+    to_size(args, "--tiles_start", 1);  // accepted and ignored: no tiling axis
+    to_size(args, "--tiles_stop", 1);
     ///////////////////////////////////////////////////////////////////////////
     // configuration
-    const std::size_t LOOP = loop;
+    const std::size_t LOOP = to_size(args, "--loop", 1);
 
-    const std::size_t START_SIZE = size_start;
-    const std::size_t STOP_SIZE = size_stop;
+    const std::size_t START_SIZE = to_size(args, "--size_start", 32);
+    const std::size_t STOP_SIZE = to_size(args, "--size_stop", 128);
     const std::size_t STEP_SIZE = 2;
 
     // print and write results
