@@ -19,7 +19,7 @@ namespace cpu
 /**
  * @brief Reference Cholesky variants.
  *
- *   - lapacke : threaded LAPACKE_dpotrf2 call
+ *   - lapacke : threaded LAPACKE_dpotrf call
  *   - plasma  : plasma_dpotrf call (PLASMA's high-level
  *               synchronous Cholesky over the OpenMP runtime).
  */

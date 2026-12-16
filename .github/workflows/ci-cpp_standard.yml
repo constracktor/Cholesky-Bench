@@ -14,12 +14,12 @@ jobs:
       GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       - uses: spack/setup-spack@v3
         with:
-          spack_ref: releases/v1.1
-          packages_ref: v2025.11.0
+          spack_ref: releases/v1.2
+          packages_ref: v2026.10.1
           buildcache: true
 
       - name: Add binary cache mirror
@@ -31,24 +31,25 @@ jobs:
         run: |
           spack compiler find
           spack external find
-          spack install --no-check-signature openblas@0.3.28 threads=none
-          spack install --no-check-signature tbb
+          spack install --no-check-signature openblas@0.3.34 threads=none
+          spack install --no-check-signature intel-tbb@2021.12.0
 
       - name: Push to binary cache
         run: |
-          spack buildcache push --base-image ubuntu:24.04 --unsigned --update-index \
-            ci-buildcache openblas tbb
+          set -o pipefail
+          spack buildcache push --base-image ubuntu:24.04 --unsigned --update-index --without-build-dependencies \
+            ci-buildcache openblas@0.3.34 threads=none os=ubuntu24.04 intel-tbb@2021.12.0 os=ubuntu24.04 2>&1 | tee push.log || { echo "::error::$(tail -n 60 push.log | sed -z 's/\n/%0A/g')"; exit 1; }
 
       - name: Configure, build and validate
         working-directory: cpp_standard
         run: |
-          eval $(spack load --sh openblas@0.3.28 threads=none)
-          eval $(spack load --sh tbb)
+          eval $(spack load --sh openblas@0.3.34 threads=none)
+          eval $(spack load --sh intel-tbb@2021.12.0)
           cmake -B build \
             -DCMAKE_BUILD_TYPE=Release \
             -DENABLE_VALIDATION=ON
           cmake --build build -j$(nproc)
-          ./build/cholesky_std \
+          ./build/cholesky_cpp_standard \
             --size_start 64 --size_stop 64 \
             --tiles_start 2 --tiles_stop 4 --loop 1 \
             2>stderr.txt | tee stdout.txt
@@ -62,3 +63,16 @@ jobs:
             exit 1
           fi
           echo "All residuals within tolerance."
+
+      - name: Build and run without computation
+        working-directory: cpp_standard
+        run: |
+          eval $(spack load --sh openblas@0.3.34 threads=none)
+          eval $(spack load --sh intel-tbb@2021.12.0)
+          cmake -B build-nocompute \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DDISABLE_COMPUTATION=ON
+          cmake --build build-nocompute -j$(nproc)
+          ./build-nocompute/cholesky_cpp_standard \
+            --size_start 64 --size_stop 64 --tiles_start 2 --tiles_stop 4 --loop 1 > stdout.txt
+          grep -q "threads;problem_size" stdout.txt

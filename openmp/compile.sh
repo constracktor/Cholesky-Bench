@@ -49,6 +49,12 @@ for var in ENABLE_MKL ENABLE_VALIDATION DISABLE_COMPUTATION ENABLE_DYNAMIC_SCHED
   esac
 done
 
+if [[ "$ENABLE_VALIDATION" == "ON" && "$DISABLE_COMPUTATION" == "ON" ]]; then
+  echo "Error: ENABLE_VALIDATION and DISABLE_COMPUTATION are mutually exclusive:" >&2
+  echo "       residual validation needs a real factorization to check against." >&2
+  exit 1
+fi
+
 # ENABLE_DYNAMIC_SCHEDULE=ON with GCC will fail at compile time
 if [[ "$COMPILER" == "gcc" && "$ENABLE_DYNAMIC_SCHEDULE" == "ON" ]]; then
   echo "Error: ENABLE_DYNAMIC_SCHEDULE=ON is not supported with the gcc toolchain." >&2
@@ -61,14 +67,14 @@ fi
 # ################################################################################
 select_toolchain() {
   if [[ "$COMPILER" == "gcc" ]]; then
-    module load gcc/14.2.0
+    module load gcc/16.2.0
     export CC=gcc
     export CXX=g++
   else
-    spack load llvm@22.1.2
+    spack load llvm@23.1.2
     export CC=clang
     export CXX=clang++
-    export LD_LIBRARY_PATH=$(spack location -i llvm@22.1.2)/lib/x86_64-unknown-linux-gnu:$LD_LIBRARY_PATH
+    export LD_LIBRARY_PATH=$(spack location -i llvm@23.1.2)/lib/x86_64-unknown-linux-gnu:$LD_LIBRARY_PATH
   fi
 }
 
@@ -80,17 +86,11 @@ if command -v spack &>/dev/null; then
   # Get current hostname
   HOSTNAME=$(hostname -s)
 
-  if [[ "$HOSTNAME" == "ipvs-epyc1" ]]; then
+  if [[ "$HOSTNAME" == "nasrin0" || "$HOSTNAME" == "nasrin1" ]]; then
     # Compiler
     select_toolchain
     # OpenBLAS
-    spack load openblas@0.3.28%gcc@14.2.0 threads=none
-
-  elif [[ "$HOSTNAME" == "nasrin0" || "$HOSTNAME" == "nasrin1" ]]; then
-    # Compiler
-    select_toolchain
-    # OpenBLAS
-    spack load openblas@0.3.28%gcc@14.2.0 arch=linux-almalinux9-zen3 threads=none
+    spack load openblas@0.3.34 threads=none %gcc@16.2.0
 
   else
     echo "Hostname is $HOSTNAME — no action taken."
@@ -120,4 +120,4 @@ make -j VERBOSE=1
 cd ..
 
 # Launch Example
-# OMP_NUM_THREADS=128 OMP_PROC_BIND=close OMP_PLACES=cores OMP_MAX_TASK_PRIORITY=16 ./build/cholesky_openmp --size_start 65536 --size_stop 65536  --tiles_start 4 --tiles_stop 1024 --loop 1
+# OMP_NUM_THREADS=128 OMP_PROC_BIND=spread,close OMP_PLACES=numa_domains OMP_MAX_TASK_PRIORITY=16 ./build/cholesky_openmp --size_start 65536 --size_stop 65536  --tiles_start 4 --tiles_stop 1024 --loop 1

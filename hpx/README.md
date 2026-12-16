@@ -25,25 +25,25 @@ Common dependencies are listed in the [top-level README](../README.md#dependenci
 ./compile.sh   # always gcc
 ```
 
-```bash
-# Measure pure scheduling overhead
-DISABLE_COMPUTATION=ON ./compile.sh
-```
+No runtime-specific build options; the common ones are in the [top-level README](../README.md#cmake-options).
 
 ## Run
 
 ```bash
 ./build/cholesky_hpx \
-  --hpx:threads=128 \
-  --loop=1 --size_start=1024 --size_stop=65536 \
-  --tiles_start=64 --tiles_stop=64
+  --hpx:threads=128 --hpx:bind=compact \
+  --loop 1 --size_start 1024 --size_stop 65536 \
+  --tiles_start 64 --tiles_stop 64
 ```
+
+The thread count is set with `--hpx:threads`.
 
 | Argument | Default | Description |
 |----------|---------|-------------|
 | `--placement owner\|none` | `owner` | `owner`: tasks and tiles are scheduled on the worker that owns the tile (use with `--hpx:bind=compact`). `none`: plain `hpx::launch::async`, no placement. Applies to `async_future`, `sync_future` and `async_void`; the loop variants are never placed. With `none` the result file name gets a `noplace_` tag. |
 
 ```bash
-sbatch run.sh          # owner placement (default)
-sbatch run.sh none     # no placement
+sbatch run.sh          # both placements, one after the other (default)
+sbatch run.sh owner    # owner placement only
+sbatch run.sh none     # no placement only
 ```

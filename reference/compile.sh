@@ -44,11 +44,16 @@ for var in ENABLE_MKL ENABLE_PLASMA ENABLE_LAPACKE ENABLE_VALIDATION; do
   esac
 done
 
+if [[ "$ENABLE_MKL" == "ON" && "$ENABLE_PLASMA" == "ON" ]]; then
+  echo "Error: ENABLE_MKL=ON and ENABLE_PLASMA=ON cannot be combined (PLASMA is built against OpenBLAS)." >&2
+  exit 1
+fi
+
 ################################################################################
 # Toolchain selection
 ################################################################################
 select_toolchain() {
-  module load gcc/14.2.0
+  module load gcc/16.2.0
   export CC=gcc
   export CXX=g++
 }
@@ -64,26 +69,16 @@ if command -v spack &>/dev/null; then
   # Get current hostname
   HOSTNAME=$(hostname -s)
 
-  if [[ "$HOSTNAME" == "ipvs-epyc1" || "$HOSTNAME" == "ipvs-epyc2" ]]; then
+  if [[ "$HOSTNAME" == "nasrin0" || "$HOSTNAME" == "nasrin1" ]]; then
     # Compiler
     select_toolchain
-    if [[ "$ENABLE_MKL" == "OFF" ]]; then
-      # OpenBLAS built with OpenMP threading
-      spack load openblas@0.3.28%gcc@14.2.0 threads=openmp ilp64=true
-    fi
     if [[ "$ENABLE_PLASMA" == "ON" ]]; then
-      spack load plasma%gcc@14.2.0 ^openblas@0.3.28%gcc@14.2.0 threads=openmp
-    fi
-
-  elif [[ "$HOSTNAME" == "nasrin0" || "$HOSTNAME" == "nasrin1" ]]; then
-    # Compiler
-    select_toolchain
-    if [[ "$ENABLE_MKL" == "OFF" ]]; then
+      # PLASMA uses 32-bit integers, so it needs (and brings) a non-ILP64 OpenBLAS; loading a second, ILP64
+      # OpenBLAS next to it would mix the two integer ABIs.
+      spack load plasma@24.8.7 ^openblas@0.3.34 threads=openmp ~ilp64 %gcc@16.2.0
+    elif [[ "$ENABLE_MKL" == "OFF" ]]; then
       # OpenBLAS built with OpenMP threading
-      spack load openblas@0.3.28%gcc@14.2.0 arch=linux-almalinux9-zen3 threads=openmp ilp64=true
-    fi
-    if [[ "$ENABLE_PLASMA" == "ON" ]]; then
-      spack load plasma%gcc@14.2.0 arch=linux-almalinux9-zen3 openblas@0.3.28%gcc@14.2.0 threads=openmp
+      spack load openblas@0.3.34 threads=openmp ilp64=true %gcc@16.2.0
     fi
 
   else

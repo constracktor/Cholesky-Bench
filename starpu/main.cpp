@@ -5,44 +5,90 @@
 // file LICENSE_1_0.txt or copy at http://www.boost.org/LICENSE_1_0.txt)
 
 #include "functions.hpp"
-#include "placement.hpp"
 #include "tile_generation.hpp"
 #ifdef ENABLE_VALIDATION
 #include "validate.hpp"
 #endif
 
+#include <algorithm>
+#include <cctype>
 #include <cstdlib>
+#include <exception>
 #include <fstream>
 #include <iostream>
+#include <map>
 #include <starpu.h>
+#include <stdexcept>
 #include <string>
 #include <thread>
+#include <vector>
 
 namespace
 {
-// Minimal command-line lookup accepting both "--name value" and "--name=value".
-// Returns nullptr if the option is absent.
-const char *find_arg(int argc, char **argv, const std::string &name)
+// "--name value" or "--name=value" for every name in `known`; -h/--help prints `usage`.
+// Any other argument, a missing value or a repeated option ends the program.
+std::map<std::string, std::string>
+parse_args(int argc, char *argv[], const std::vector<std::string> &known, const std::string &usage)
 {
+    std::map<std::string, std::string> args;
     for (int i = 1; i < argc; ++i)
     {
         const std::string arg = argv[i];
-        if (arg == name)
+        const std::string name = arg.substr(0, arg.find('='));
+        std::string error;
+        if (arg == "-h" || arg == "--help")
         {
-            return (i + 1 < argc) ? argv[i + 1] : nullptr;
+            std::cout << "Usage: " << argv[0] << " " << usage << "\n";
+            std::exit(0);
         }
-        if (arg.size() > name.size() && arg.compare(0, name.size(), name) == 0 && arg[name.size()] == '=')
+        if (std::find(known.begin(), known.end(), name) == known.end())
         {
-            return argv[i] + name.size() + 1;
+            error = arg.rfind("--", 0) == 0 ? "Unknown option: " + name : "Unexpected argument: '" + arg + "'";
         }
+        else if (name == arg && i + 1 >= argc)
+        {
+            error = "Missing value for " + name;
+        }
+        else if (args.count(name))
+        {
+            error = "Repeated option: " + name;
+        }
+        if (!error.empty())
+        {
+            std::cerr << error << std::endl;
+            std::exit(1);
+        }
+        args[name] = name == arg ? argv[++i] : arg.substr(name.size() + 1);
     }
-    return nullptr;
+    return args;
 }
 
-std::size_t arg_value(int argc, char **argv, const std::string &name, std::size_t fallback)
+// Positive integer (0 too if allow_zero), whole string, at most 2^40; anything else ends the program.
+std::size_t to_size(const std::map<std::string, std::string> &args,
+                    const std::string &name,
+                    std::size_t fallback,
+                    bool allow_zero = false)
 {
-    const char *value = find_arg(argc, argv, name);
-    return value ? static_cast<std::size_t>(std::strtoull(value, nullptr, 10)) : fallback;
+    const auto it = args.find(name);
+    if (it == args.end())
+    {
+        return fallback;
+    }
+    const std::string &val = it->second;
+    std::size_t pos = 0, value = 0;
+    try
+    {
+        value = std::stoull(val, &pos);
+    }
+    catch (const std::exception &)
+    { }
+    if (pos == 0 || pos != val.size() || !std::isdigit(static_cast<unsigned char>(val[0]))
+        || (value == 0 && !allow_zero) || value > (std::size_t(1) << 40))
+    {
+        std::cerr << "Invalid value for " << name << ": '" << val << "'" << std::endl;
+        std::exit(1);
+    }
+    return value;
 }
 }  // namespace
 
@@ -50,21 +96,26 @@ int main(int argc, char *argv[])
 {
     ///////////////////////////////////////////////////////////////////////////
     // cmdline arguments
-    const std::size_t LOOP = arg_value(argc, argv, "--loop", 1);
+    const auto args = parse_args(
+        argc,
+        argv,
+        { "--loop", "--size_start", "--size_stop", "--tiles_start", "--tiles_stop", "--threads", "--placement" },
+        "[--loop N] [--size_start N] [--size_stop N] [--tiles_start N] [--tiles_stop N] "
+        "[--threads N] [--placement owner|none]");
+    const std::size_t LOOP = to_size(args, "--loop", 1);
 
-    const std::size_t START_SIZE = arg_value(argc, argv, "--size_start", 32);
-    const std::size_t STOP_SIZE = arg_value(argc, argv, "--size_stop", 128);
+    const std::size_t START_SIZE = to_size(args, "--size_start", 32);
+    const std::size_t STOP_SIZE = to_size(args, "--size_stop", 128);
     const std::size_t STEP_SIZE = 2;
 
-    const std::size_t START_TILES = arg_value(argc, argv, "--tiles_start", 16);
-    const std::size_t STOP_TILES = arg_value(argc, argv, "--tiles_stop", 32);
+    const std::size_t START_TILES = to_size(args, "--tiles_start", 16);
+    const std::size_t STOP_TILES = to_size(args, "--tiles_stop", 32);
     const std::size_t STEP_TILES = 2;
 
-    const std::size_t nthreads = arg_value(argc, argv, "--threads", 0);  // 0: let the runtime decide
+    const std::size_t nthreads = to_size(args, "--threads", 0, true);  // 0: let the runtime decide
 
     // Tile/task placement: owner (tiles generated on and tasks restricted to the NUMA domain of the tile owner) or none
-    const char *placement_arg = find_arg(argc, argv, "--placement");
-    const std::string PLACEMENT = placement_arg ? placement_arg : "owner";
+    const std::string PLACEMENT = args.count("--placement") ? args.at("--placement") : "owner";
     if (PLACEMENT != "owner" && PLACEMENT != "none")
     {
         std::cerr << "Unknown --placement '" << PLACEMENT << "' (expected owner or none)" << std::endl;
@@ -100,6 +151,21 @@ int main(int argc, char *argv[])
     std::cout << "[starpu] scheduler=" << starpu_sched_get_sched_policy()->policy_name
               << " workers=" << reported_threads << " placement=" << PLACEMENT << std::endl;
 
+    // nothing to run if no size in the range is divisible by a tile count in the range
+    bool any_combination = false;
+    for (std::size_t n_tiles = START_TILES; n_tiles <= STOP_TILES; n_tiles = n_tiles * STEP_TILES)
+    {
+        for (std::size_t size = START_SIZE; size <= STOP_SIZE; size = size * STEP_SIZE)
+        {
+            any_combination = any_combination || (size >= n_tiles && size % n_tiles == 0);
+        }
+    }
+    if (!any_combination)
+    {
+        std::cerr << "No problem size in the range is divisible by a tile count in the range" << std::endl;
+        return 1;
+    }
+
     // print and write results
     bool HEADER_FLAG = true;
     std::string runtime_file_path = "runtimes_starpu_cholesky_";
@@ -124,6 +190,10 @@ int main(int argc, char *argv[])
         {
             for (std::size_t l = 0; l < LOOP; l++)
             {
+                if (size < n_tiles || size % n_tiles != 0)
+                {
+                    continue;
+                }
                 // header for output file
                 std::string header = "threads;problem_size;tile_size;n_tiles";
                 // runtime config and values

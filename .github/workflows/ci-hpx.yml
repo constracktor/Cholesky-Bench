@@ -14,12 +14,12 @@ jobs:
       GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       - uses: spack/setup-spack@v3
         with:
-          spack_ref: releases/v1.1
-          packages_ref: v2025.11.0
+          spack_ref: releases/v1.2
+          packages_ref: v2026.10.1
           buildcache: true
 
       - name: Add HPX 2.0.0 to the Spack recipe
@@ -35,18 +35,19 @@ jobs:
         run: |
           spack compiler find
           spack external find
-          spack install --no-check-signature hpx@2.0.0 cxxstd=20 malloc=jemalloc ^boost@1.86.0 ^hwloc@2.10.0
-          spack install --no-check-signature openblas@0.3.28 threads=none
+          spack install --no-check-signature hpx@2.0.0 cxxstd=20 malloc=jemalloc ^boost@1.90.0 ^hwloc@2.13.0
+          spack install --no-check-signature openblas@0.3.34 threads=none
 
       - name: Push to binary cache
         run: |
-          spack buildcache push --base-image ubuntu:24.04 --unsigned --update-index \
-            ci-buildcache hpx openblas
+          set -o pipefail
+          spack buildcache push --base-image ubuntu:24.04 --unsigned --update-index --without-build-dependencies \
+            ci-buildcache hpx@2.0.0 os=ubuntu24.04 openblas@0.3.34 threads=none os=ubuntu24.04 2>&1 | tee push.log || { echo "::error::$(tail -n 60 push.log | sed -z 's/\n/%0A/g')"; exit 1; }
 
       - name: Configure, build and validate
         working-directory: hpx
         run: |
-          eval $(spack load --sh hpx@2.0.0 cxxstd=20 malloc=jemalloc ^boost@1.86.0 ^hwloc@2.10.0 openblas@0.3.28 threads=none)
+          eval $(spack load --sh hpx@2.0.0 cxxstd=20 malloc=jemalloc ^boost@1.90.0 ^hwloc@2.13.0 openblas@0.3.34 threads=none)
           cmake -B build \
             -DCMAKE_BUILD_TYPE=Release \
             -DENABLE_VALIDATION=ON \
@@ -67,3 +68,39 @@ jobs:
             exit 1
           fi
           echo "All residuals within tolerance."
+
+      - name: Run without placement
+        working-directory: hpx
+        run: |
+          set -o pipefail
+          eval $(spack load --sh hpx@2.0.0 cxxstd=20 malloc=jemalloc ^boost@1.90.0 ^hwloc@2.13.0 openblas@0.3.34 threads=none)
+          rm -f runtimes_*noplace*.txt
+          ./build/cholesky_hpx \
+            --hpx:threads=2 --size_start 64 --size_stop 64 --tiles_start 2 --tiles_stop 4 --loop 1 --placement none \
+            2>stderr.txt | tee stdout.txt
+          cat stderr.txt
+          if grep -q "Validation warning" stderr.txt; then
+            echo "FAILED: residual exceeds tolerance"
+            exit 1
+          fi
+          if ! grep -q "\[validate\]" stdout.txt; then
+            echo "FAILED: no validation output found"
+            exit 1
+          fi
+          if ! ls runtimes_*noplace*.txt >/dev/null 2>&1; then
+            echo "FAILED: no noplace result file written"
+            exit 1
+          fi
+
+      - name: Build and run without computation
+        working-directory: hpx
+        run: |
+          eval $(spack load --sh hpx@2.0.0 cxxstd=20 malloc=jemalloc ^boost@1.90.0 ^hwloc@2.13.0 openblas@0.3.34 threads=none)
+          cmake -B build-nocompute \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DDISABLE_COMPUTATION=ON \
+            -DHPX_IGNORE_BOOST_COMPATIBILITY=ON
+          cmake --build build-nocompute -j$(nproc)
+          ./build-nocompute/cholesky_hpx \
+            --hpx:threads=2 --size_start 64 --size_stop 64 --tiles_start 2 --tiles_stop 4 --loop 1 > stdout.txt
+          grep -q "threads;problem_size" stdout.txt

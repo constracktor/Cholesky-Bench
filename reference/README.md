@@ -6,8 +6,8 @@ A non-tiled parallel baseline for the tiled runtimes.
 
 | Mode | Description |
 |------|-------------|
-| `lapacke` | Single threaded `LAPACKE_dpotrf2` call on the full matrix; no tiling. Parallelism is delegated entirely to a threaded BLAS (OpenBLAS built with `threads=openmp`, or threaded Intel oneMKL via `ENABLE_MKL=ON`). Enabled by default; disable with `ENABLE_LAPACKE=OFF`. |
-| `plasma` | Single `plasma_dpotrf` call on the full matrix (PLASMA's high-level synchronous API). PLASMA does its own tiled, OpenMP-task-based parallel Cholesky internally; tile size is left at PLASMA's built-in default. Built only when `ENABLE_PLASMA=ON`. |
+| `lapacke` | Single `LAPACKE_dpotrf` call on the full matrix; no tiling. Parallelism is delegated entirely to a threaded BLAS (OpenBLAS built with `threads=openmp`, or threaded Intel oneMKL via `ENABLE_MKL=ON`). Enabled by default; disable with `ENABLE_LAPACKE=OFF`. |
+| `plasma` | Single `plasma_dpotrf` call on the full matrix (PLASMA's high-level synchronous API). PLASMA does its own tiled, OpenMP-task-based parallel Cholesky internally; the tile size is set with `--plasma_nb`. Built only when `ENABLE_PLASMA=ON`. |
 
 The `lapacke` mode isolates the contribution of vendor-provided dense-LA parallelism, and the `plasma` mode adds a tiled-parallel competitor that uses the same OpenMP runtime as the in-house variants.
 
@@ -17,7 +17,8 @@ Common dependencies are listed in the [top-level README](../README.md#dependenci
 
 | Dependency | |
 |---|---|
-| PLASMA 24.8.7 | optional (`ENABLE_PLASMA=ON`) |
+| PLASMA 24.8.7 | optional (`ENABLE_PLASMA=ON`; built against a non-ILP64 OpenBLAS) |
+| OpenBLAS 0.3.34 `threads=openmp ilp64=true` | loaded by `compile.sh` when neither `ENABLE_PLASMA` nor `ENABLE_MKL` is ON |
 
 ## Build
 
@@ -28,9 +29,7 @@ Common dependencies are listed in the [top-level README](../README.md#dependenci
 | Option | Default | Description |
 |--------|---------|-------------|
 | `ENABLE_PLASMA` | `OFF` | Also build the PLASMA `plasma_dpotrf` variant. Adds a `plasma` column alongside `lapacke` in the runtime output. |
-| `ENABLE_LAPACKE` | `ON` | Run the `lapacke` mode at runtime. Set `OFF` to skip it (e.g. when only `plasma` is wanted). Linking is unchanged either way — PLASMA and validation still need cblas/lapacke symbols. |
-
-When `ENABLE_LAPACKE=OFF`, `adapter_cblas_fp64.cpp` and `validate.cpp` are still compiled and linked (they share cblas/lapacke symbols with PLASMA's BLAS dependency); only the runtime dispatch of the `lapacke` mode is skipped.
+| `ENABLE_LAPACKE` | `ON` | Run the `lapacke` mode at runtime. Set `OFF` to skip it (e.g. when only `plasma` is wanted). Linking is unchanged either way; PLASMA and validation still need cblas/lapacke symbols. |
 
 ```bash
 # Threaded MKL baseline
@@ -51,13 +50,15 @@ OMP_NUM_THREADS=128 OMP_PROC_BIND=close OMP_PLACES=cores \
   --loop 1 --size_start 1024 --size_stop 65536
 ```
 
+The thread count is set with `OMP_NUM_THREADS` (threaded BLAS / PLASMA); `run.sh` starts the binary under `numactl --interleave=all` (if installed) because one thread generates the matrix. `--tiles_start` and `--tiles_stop` are accepted and ignored. `--plasma_nb` (default 512, at most 65536) is the PLASMA tile size and is only used when built with `ENABLE_PLASMA=ON`. In a PLASMA build, a value other than 512 adds an `nb<value>_` tag to the result file name. Builds with different column sets (`ENABLE_PLASMA`, `ENABLE_LAPACKE`) write to the same file name, so use separate directories or delete old files. `ENABLE_MKL=ON` cannot be combined with `ENABLE_PLASMA=ON` (PLASMA is built against OpenBLAS).
+
 ```bash
-sbatch run.sh   # defaults to N=65280 (see PLASMA boundary note)
+sbatch run.sh   # sweeps N=1024..65536 (see PLASMA boundary note)
 ```
 
 ## PLASMA descriptor int32 overflow
 
-PLASMA 24.8.7's `plasma_desc_*_create()` routines compute their tile-storage size as `int * int` before casting to `size_t`, which silently overflows once the padded triangular tile-area exceeds `INT32_MAX`. With the default `nb=256`, the boundary is at `N=65280` (`mt=255`).
+PLASMA 24.8.7's `plasma_desc_*_create()` routines compute their tile-storage size as `int * int` before casting to `size_t`, which silently overflows once the padded triangular tile-area exceeds `INT32_MAX`. The boundary is at `N=65280`: it is the largest size that works with `nb=256` and with the default `--plasma_nb 512`, while `N=65536` fails inside PLASMA (`info=-104`) for `nb=512` and `nb=1024`.
 
 The benchmark handles this transparently:
 

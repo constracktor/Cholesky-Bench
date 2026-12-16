@@ -6,8 +6,11 @@
 
 #include "tile_generation.hpp"
 
-#include "placement.hpp"
-#include <thread>
+#include <algorithm>
+#include <bit>
+#include <cstdint>
+#include <cstdlib>
+#include <map>
 
 #ifndef DISABLE_COMPUTATION
 #include <random>
@@ -68,6 +71,23 @@ std::vector<double> gen_tile(std::size_t row, std::size_t col, std::size_t N, st
 #endif
 }
 
+#ifndef DISABLE_COMPUTATION
+namespace
+{
+struct GenTile
+{
+    Tiled_vector_matrix *matrix;
+    std::size_t row, col, tile_size, n_tiles;
+};
+
+void gen_tile_cpu(void *[], void *cl_arg)
+{
+    const auto *t = static_cast<const GenTile *>(cl_arg);
+    (*t->matrix)[t->row * t->n_tiles + t->col] = gen_tile(t->row, t->col, t->tile_size, t->n_tiles);
+}
+}  // namespace
+#endif
+
 Tiled_vector_matrix gen_tiled_matrix(std::size_t problem_size, std::size_t n_tiles, bool owner_placed)
 {
     // Tiled data structure
@@ -80,39 +100,119 @@ Tiled_vector_matrix gen_tiled_matrix(std::size_t problem_size, std::size_t n_til
     (void) problem_size;
 #else
     std::size_t tile_size = problem_size / n_tiles;
-    // One thread per worker generates the tiles the worker owns. With owner placement the thread is bound to the
-    // worker's CPU (first touch puts the pages in its NUMA domain); otherwise it is unbound and the tiles are
-    // dealt out round-robin.
-    const int n_workers = static_cast<int>(starpu_cpu_worker_get_count());
-    std::vector<std::thread> threads;
-    for (int w = 0; w < n_workers; ++w)
+    // One StarPU task per tile. With owner placement it runs on the worker that owns the tile; StarPU binds its
+    // workers to cores, so the first touch puts the pages in the owner's NUMA domain. Otherwise the scheduler
+    // chooses the worker.
+    starpu_codelet cl;
+    starpu_codelet_init(&cl);
+    cl.where = STARPU_CPU;
+    cl.cpu_funcs[0] = gen_tile_cpu;
+    cl.nbuffers = 0;
+    cl.name = "gen_tile";
+    std::vector<GenTile> args;
+    args.reserve(n_tiles * (n_tiles + 1) / 2);  // the tasks point into this vector
+    for (std::size_t i = 0; i < n_tiles; i++)
     {
-        threads.emplace_back(
-            [&, w]
+        for (std::size_t j = 0; j <= i; j++)
+        {
+            args.push_back({ &tiled_matrix, i, j, tile_size, n_tiles });
+            starpu_task *task = starpu_task_create();
+            task->cl = &cl;
+            task->cl_arg = &args.back();
+            if (owner_placed)
             {
-                if (owner_placed)
-                {
-                    placement::bind_to_worker(w);
-                }
-                for (std::size_t i = 0; i < n_tiles; i++)
-                {
-                    for (std::size_t j = 0; j <= i; j++)
-                    {
-                        const int owner = owner_placed ? placement::owner_worker(i, j)
-                                                       : static_cast<int>((i * n_tiles + j) % n_workers);
-                        if (owner == w)
-                        {
-                            tiled_matrix[i * n_tiles + j] = gen_tile(i, j, tile_size, n_tiles);
-                        }
-                    }
-                }
-            });
+                task->execute_on_a_specific_worker = 1;
+                task->workerid = placement::owner_worker(i, j);
+            }
+            STARPU_CHECK_RETURN_VALUE(starpu_task_submit(task), "starpu_task_submit");
+        }
     }
-    for (auto &t : threads)
-    {
-        t.join();
-    }
+    starpu_task_wait_for_all();
 #endif
 
     return tiled_matrix;
 }
+
+namespace placement
+{
+namespace
+{
+struct Domain
+{
+    std::vector<int> workers;
+    std::vector<std::uint32_t> mask;  // bitmap of the workers, as starpu_task::workerids
+};
+
+std::vector<Domain> domains;
+
+constexpr int mask_word_bits = 32;  // bits per word of starpu_task::workerids
+
+// Whether tasks are restricted to the NUMA domain of the tile they write (--placement owner)
+bool owner_placed_tasks = true;
+
+// NUMA node of every worker, found by probe_node; -1 if StarPU could not tell
+std::vector<int> node_of_worker;
+
+// Runs on every CPU worker: StarPU reports the NUMA node of a page this worker allocated and touched itself, which
+// is the node the worker sits on (first touch)
+void probe_node(void *)
+{
+    char *page = static_cast<char *>(std::aligned_alloc(4096, 4096));
+    page[0] = 1;
+    const long nodes = starpu_get_memory_location_bitmap(page, 4096);
+    node_of_worker[starpu_worker_get_id()] = nodes > 0 ? std::countr_zero(static_cast<unsigned long>(nodes)) : -1;
+    std::free(page);
+}
+
+const Domain &domain_of_tile(std::size_t row) { return domains[row % domains.size()]; }  // domains is never empty
+}  // namespace
+
+void init()
+{
+    const int n = std::max(static_cast<int>(starpu_cpu_worker_get_count()), 1);
+    node_of_worker.assign(starpu_worker_get_count(), 0);
+    starpu_execute_on_each_worker(probe_node, nullptr, STARPU_CPU);
+    // One NUMA domain if StarPU could not tell the node of some worker
+    const bool known =
+        std::all_of(node_of_worker.begin(), node_of_worker.begin() + n, [](int node) { return node >= 0; });
+    std::map<int, std::vector<int>> by_node;
+    for (int w = 0; w < n; ++w)
+    {
+        by_node[known ? node_of_worker[w] : 0].push_back(w);
+    }
+    const std::size_t words = (static_cast<std::size_t>(n) + mask_word_bits - 1) / mask_word_bits;
+    domains.clear();
+    for (auto &[node, workers] : by_node)
+    {
+        Domain d;
+        d.workers = std::move(workers);
+        d.mask.assign(words, 0);
+        for (int w : d.workers)
+        {
+            d.mask[w / mask_word_bits] |= std::uint32_t{ 1 } << (w % mask_word_bits);
+        }
+        domains.push_back(std::move(d));
+    }
+}
+
+int owner_worker(std::size_t row, std::size_t col)
+{
+    const Domain &d = domain_of_tile(row);
+    return d.workers[(col + row / domains.size()) % d.workers.size()];
+}
+
+void set_placement(bool owner_placed) { owner_placed_tasks = owner_placed; }
+
+void place_task(starpu_task *task, std::size_t row)
+{
+    if (!owner_placed_tasks)
+    {
+        return;
+    }
+    // The mask is owned by this module and outlives every task.
+    const Domain &d = domain_of_tile(row);
+    task->workerids = const_cast<std::uint32_t *>(d.mask.data());
+    task->workerids_len = static_cast<unsigned>(d.mask.size());
+}
+
+}  // namespace placement

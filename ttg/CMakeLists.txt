@@ -70,6 +70,9 @@ if(BUILD_CORE)
   find_package(ttg QUIET)
   if(NOT TARGET ttg-parsec)
     include(FetchContent)
+    # TTG 1.0.0 uses uint64_t without including <cstdint>, which newer GCC no
+    # longer pulls in indirectly.
+    add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:-include;cstdint>")
     FetchContent_Declare(
       ttg
       GIT_REPOSITORY https://github.com/TESSEorg/ttg.git
@@ -77,13 +80,6 @@ if(BUILD_CORE)
       GIT_SHALLOW TRUE)
     FetchContent_MakeAvailable(ttg)
   endif()
-
-  # hwloc (PaRSEC already requires it) is used to count the physical cores and
-  # to interleave the tile pages over the NUMA nodes. Use pkg-config since
-  # FindHWLOC.cmake lives inside PaRSEC's FetchContent tree and does not
-  # propagate to our scope.
-  find_package(PkgConfig REQUIRED)
-  pkg_check_modules(HWLOC REQUIRED hwloc)
 
   add_subdirectory(core)
 

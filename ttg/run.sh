@@ -8,13 +8,10 @@
 #SBATCH --time=144:00:00
 #SBATCH --exclusive
 #
-# Usage: run.sh
-#
-# Submit examples:
-#   sbatch run.sh
+# Usage: sbatch run.sh
 
 # Load modules
-module load gcc/14.2.0
+module load gcc/16.2.0
 
 # Resolve directory where the script is located
 SCRIPT_DIR="$(pwd)"

@@ -9,10 +9,39 @@
 #ifdef ENABLE_VALIDATION
 #include "validate.hpp"
 #endif
+#include <cctype>
+#include <cstdlib>
+#include <exception>
 #include <fstream>
 #include <hpx/hpx_main.hpp>
 #include <iostream>
+#include <stdexcept>
+#include <string>
 #include <vector>
+
+namespace
+{
+// Positive integer, whole string; anything else ends the program.
+std::size_t parse_size(const std::string &key, const std::string &val)
+{
+    try
+    {
+        std::size_t pos = 0;
+        auto value = static_cast<std::size_t>(std::stoull(val, &pos));
+        if (value == 0 || value > (std::size_t(1) << 40) || pos != val.size()
+            || !std::isdigit(static_cast<unsigned char>(val[0])))
+        {
+            throw std::invalid_argument("not a positive integer");
+        }
+        return value;
+    }
+    catch (const std::exception &)
+    {
+        std::cerr << "Invalid value for --" << key << ": '" << val << "'" << std::endl;
+        std::exit(1);
+    }
+}
+}  // namespace
 
 int main(int argc, char *argv[])
 {
@@ -20,18 +49,37 @@ int main(int argc, char *argv[])
     // cmdline arguments
     using namespace hpx::program_options;
     options_description opts;
-    opts.add_options()("loop", value<std::size_t>()->default_value(1), "Number of repetitions")(
-        "size_start", value<std::size_t>()->default_value(32), "Start problem size")(
-        "size_stop", value<std::size_t>()->default_value(128), "Stop problem size")(
-        "tiles_start", value<std::size_t>()->default_value(16), "Start tiles per dimension")(
-        "tiles_stop", value<std::size_t>()->default_value(32), "Stop tiles per dimension")(
-        "placement", value<std::string>()->default_value("owner"), "Task/tile placement: owner or none");
+    opts.add_options()("loop", value<std::string>()->default_value("1"), "Number of repetitions")(
+        "size_start", value<std::string>()->default_value("32"), "Start problem size")(
+        "size_stop", value<std::string>()->default_value("128"), "Stop problem size")(
+        "tiles_start", value<std::string>()->default_value("16"), "Start tiles per dimension")(
+        "tiles_stop", value<std::string>()->default_value("32"), "Stop tiles per dimension")(
+        "placement", value<std::string>()->default_value("owner"), "Task/tile placement: owner or none")(
+        "help,h", "Print the options");
     variables_map vm;
-    store(parse_command_line(argc, argv, opts), vm);
-    notify(vm);
+    try
+    {
+        // no abbreviations: --lo must not match --loop
+        store(command_line_parser(argc, argv)
+                  .options(opts)
+                  .style(command_line_style::default_style & ~command_line_style::allow_guessing)
+                  .run(),
+              vm);
+        notify(vm);
+    }
+    catch (const std::exception &e)
+    {
+        std::cerr << "Invalid command line: " << e.what() << std::endl;
+        return 1;
+    }
+    if (vm.count("help"))
+    {
+        std::cout << opts << std::endl;
+        return 0;
+    }
     ///////////////////////////////////////////////////////////////////////////
     // configuration
-    const std::size_t LOOP = vm["loop"].as<std::size_t>();
+    const std::size_t LOOP = parse_size("loop", vm["loop"].as<std::string>());
     const std::string PLACEMENT = vm["placement"].as<std::string>();
     if (PLACEMENT != "owner" && PLACEMENT != "none")
     {
@@ -41,13 +89,28 @@ int main(int argc, char *argv[])
     const bool OWNER_PLACED = PLACEMENT == "owner";
     set_tile_placement(OWNER_PLACED);
 
-    const std::size_t START_SIZE = vm["size_start"].as<std::size_t>();
-    const std::size_t STOP_SIZE = vm["size_stop"].as<std::size_t>();
+    const std::size_t START_SIZE = parse_size("size_start", vm["size_start"].as<std::string>());
+    const std::size_t STOP_SIZE = parse_size("size_stop", vm["size_stop"].as<std::string>());
     const std::size_t STEP_SIZE = 2;
 
-    const std::size_t START_TILES = vm["tiles_start"].as<std::size_t>();
-    const std::size_t STOP_TILES = vm["tiles_stop"].as<std::size_t>();
+    const std::size_t START_TILES = parse_size("tiles_start", vm["tiles_start"].as<std::string>());
+    const std::size_t STOP_TILES = parse_size("tiles_stop", vm["tiles_stop"].as<std::string>());
     const std::size_t STEP_TILES = 2;
+
+    // nothing to run if no size in the range is divisible by a tile count in the range
+    bool any_combination = false;
+    for (std::size_t n_tiles = START_TILES; n_tiles <= STOP_TILES; n_tiles = n_tiles * STEP_TILES)
+    {
+        for (std::size_t size = START_SIZE; size <= STOP_SIZE; size = size * STEP_SIZE)
+        {
+            any_combination = any_combination || (size >= n_tiles && size % n_tiles == 0);
+        }
+    }
+    if (!any_combination)
+    {
+        std::cerr << "No problem size in the range is divisible by a tile count in the range" << std::endl;
+        return 1;
+    }
 
     // print and write results
     bool HEADER_FLAG = true;
@@ -74,6 +137,10 @@ int main(int argc, char *argv[])
         {
             for (std::size_t l = 0; l < LOOP; l++)
             {
+                if (size < n_tiles || size % n_tiles != 0)
+                {
+                    continue;
+                }
                 // header for output file
                 std::string header = "threads;problem_size;tile_size;n_tiles";
                 // runtime config and values
