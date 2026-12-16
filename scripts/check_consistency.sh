@@ -68,6 +68,16 @@ for r in $TILED; do
   check "$r/main.cpp: tile counts double each step" grep -q 'STEP_TILES = 2' "$r/main.cpp"
 done
 
+# One version per package across the workflows and the build and run scripts (name@x.y.z, module gcc/x.y.z)
+dups=$( (grep -rhoE '\b[a-z][a-z0-9-]*@[0-9][0-9.]*[0-9]' .github/workflows ./*/compile.sh;
+  grep -rhoE 'module load gcc/[0-9.]*[0-9]' ./*/compile.sh ./*/run.sh | sed 's|module load gcc/|gcc@|') |
+  sort -u | awk -F@ '{ v[$1] = v[$1] " " $2; n[$1]++ } END { for (k in n) if (n[k] > 1) print k ":" v[k] }')
+if [ -n "$dups" ]; then
+  echo "FAIL: more than one version of a package:"
+  echo "$dups"
+  fail=1
+fi
+
 if [ "$fail" -eq 0 ]; then
   echo "All consistency checks passed."
 else
