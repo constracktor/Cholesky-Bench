@@ -15,7 +15,6 @@
 #include <cstdlib>
 #include <exception>
 #include <fstream>
-#include <hwloc.h>
 #include <iostream>
 #include <map>
 #include <stdexcept>
@@ -25,16 +24,6 @@
 
 namespace
 {
-std::size_t physical_core_count()
-{
-    hwloc_topology_t topo;
-    hwloc_topology_init(&topo);
-    hwloc_topology_load(topo);
-    int cores = hwloc_get_nbobjs_by_type(topo, HWLOC_OBJ_CORE);
-    hwloc_topology_destroy(topo);
-    return (cores > 0) ? static_cast<std::size_t>(cores) : 1;
-}
-
 // "--name value" or "--name=value" for every name in `known`; -h/--help prints `usage`.
 // Any other argument, a missing value or a repeated option ends the program.
 std::map<std::string, std::string>
@@ -167,10 +156,6 @@ int main(int argc, char *argv[])
         {
             reported_threads += static_cast<std::size_t>(context->virtual_processes[vp]->nb_cores);
         }
-    }
-    if (reported_threads == 0)
-    {
-        reported_threads = (nthreads > 0) ? nthreads : physical_core_count();
     }
     if (is_root)
     {

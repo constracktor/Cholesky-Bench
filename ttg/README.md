@@ -17,7 +17,6 @@ Common dependencies are listed in the [top-level README](../README.md#dependenci
 |---|---|
 | TTG 1.0.0 (PaRSEC backend) | ✓ (fetched and built by CMake unless an installed TTG provides `ttg-parsec`) |
 | Open MPI 5.0.10, Boost 1.90.0 (`+serialization`) | ✓ (loaded by `compile.sh`) |
-| hwloc | ✓ (provided by Open MPI) |
 
 ## Build
 

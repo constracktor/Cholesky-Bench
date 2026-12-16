@@ -81,12 +81,6 @@ if(BUILD_CORE)
     FetchContent_MakeAvailable(ttg)
   endif()
 
-  # hwloc (PaRSEC already requires it) is used to count the physical cores. Use pkg-config since
-  # FindHWLOC.cmake lives inside PaRSEC's FetchContent tree and does not
-  # propagate to our scope.
-  find_package(PkgConfig REQUIRED)
-  pkg_check_modules(HWLOC REQUIRED hwloc)
-
   add_subdirectory(core)
 
   # Add the executable
