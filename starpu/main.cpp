@@ -5,7 +5,6 @@
 // file LICENSE_1_0.txt or copy at http://www.boost.org/LICENSE_1_0.txt)
 
 #include "functions.hpp"
-#include "placement.hpp"
 #include "tile_generation.hpp"
 #ifdef ENABLE_VALIDATION
 #include "validate.hpp"

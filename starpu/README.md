@@ -49,4 +49,4 @@ sbatch run.sh none     # no placement only
 
 ## Placement
 
-With `owner` (the default), tile rows are distributed cyclically over the NUMA domains of the CPU workers (columns over the workers of a domain), each tile is generated (first touch) by a thread bound to its owner worker, and every task is restricted to the workers of the domain owning the tile it writes. With `none`, tiles are generated on unbound threads and tasks are unrestricted.
+With `owner` (the default), tile rows are distributed cyclically over the NUMA domains of the CPU workers (columns over the workers of a domain), each tile is generated (first touch) by a StarPU task on its owner worker, and every task is restricted to the workers of the domain owning the tile it writes. With `none`, the scheduler chooses the worker that generates each tile and tasks are unrestricted.
