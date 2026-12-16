@@ -19,7 +19,7 @@ add_library(Cholesky::core ALIAS cholesky_core)
 file(GLOB_RECURSE header_files CONFIGURE_DEPENDS include/*.hpp)
 target_sources(cholesky_core PRIVATE ${header_files})
 
-# Link OpenMP libraries (used by the parallel matrix generator)
+# Link OpenMP libraries (threaded BLAS and PLASMA)
 target_link_libraries(cholesky_core PUBLIC OpenMP::OpenMP_CXX)
 
 # Include directories

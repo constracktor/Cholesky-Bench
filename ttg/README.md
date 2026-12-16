@@ -15,8 +15,8 @@ Common dependencies are listed in the [top-level README](../README.md#dependenci
 
 | Dependency | |
 |---|---|
-| TTG (PaRSEC backend) | ✓ |
-| Open MPI 5.0.5, Boost 1.90.0 (`+serialization`) | ✓ (loaded by `compile.sh`) |
+| TTG 1.0.0 (PaRSEC backend) | ✓ (fetched and built by CMake unless an installed TTG provides `ttg-parsec`) |
+| Open MPI 5.0.10, Boost 1.90.0 (`+serialization`) | ✓ (loaded by `compile.sh`) |
 | hwloc | ✓ (provided by Open MPI) |
 
 ## Build
@@ -48,7 +48,3 @@ sbatch run.sh none         # first touch only
 |----------|---------|-------------|
 | `--threads N` | all physical cores | Number of PaRSEC worker threads (capped by PaRSEC at the physical core count; `TTG_NUM_THREADS` and `PARSEC_MCA_runtime_num_cores` override it). The `threads` output column reports the count PaRSEC actually started. Other arguments are passed on to TTG/PaRSEC. |
 | `--placement interleave\|none` | `interleave` | Memory policy of the tile pages, see [Variants](#variants). With `none` the result file name gets a `noplace_` tag. Applies to both modes. |
-
-```bash
-sbatch run.sh
-```

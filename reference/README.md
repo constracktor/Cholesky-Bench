@@ -18,7 +18,7 @@ Common dependencies are listed in the [top-level README](../README.md#dependenci
 | Dependency | |
 |---|---|
 | PLASMA 24.8.7 | optional (`ENABLE_PLASMA=ON`; built against a non-ILP64 OpenBLAS) |
-| OpenBLAS `ilp64=true` | loaded by `compile.sh` when PLASMA is not requested (with `ENABLE_PLASMA=ON` only PLASMA's non-ILP64 OpenBLAS is loaded) |
+| OpenBLAS 0.3.34 `threads=openmp ilp64=true` | loaded by `compile.sh` when neither `ENABLE_PLASMA` nor `ENABLE_MKL` is ON |
 
 ## Build
 
@@ -29,9 +29,7 @@ Common dependencies are listed in the [top-level README](../README.md#dependenci
 | Option | Default | Description |
 |--------|---------|-------------|
 | `ENABLE_PLASMA` | `OFF` | Also build the PLASMA `plasma_dpotrf` variant. Adds a `plasma` column alongside `lapacke` in the runtime output. |
-| `ENABLE_LAPACKE` | `ON` | Run the `lapacke` mode at runtime. Set `OFF` to skip it (e.g. when only `plasma` is wanted). Linking is unchanged either way — PLASMA and validation still need cblas/lapacke symbols. |
-
-When `ENABLE_LAPACKE=OFF`, `adapter_cblas_fp64.cpp` and `validate.cpp` are still compiled and linked (they share cblas/lapacke symbols with PLASMA's BLAS dependency); only the runtime dispatch of the `lapacke` mode is skipped.
+| `ENABLE_LAPACKE` | `ON` | Run the `lapacke` mode at runtime. Set `OFF` to skip it (e.g. when only `plasma` is wanted). Linking is unchanged either way; PLASMA and validation still need cblas/lapacke symbols. |
 
 ```bash
 # Threaded MKL baseline
@@ -52,7 +50,7 @@ OMP_NUM_THREADS=128 OMP_PROC_BIND=close OMP_PLACES=cores \
   --loop 1 --size_start 1024 --size_stop 65536
 ```
 
-The thread count is set with `OMP_NUM_THREADS` (threaded BLAS / PLASMA). `--tiles_start` and `--tiles_stop` are accepted and ignored. `--plasma_nb` (default 512, at most 65536) is the PLASMA tile size and is only used when built with `ENABLE_PLASMA=ON`. For a value other than 512 the result file name gets an `nb<value>_` tag. Builds with different column sets (`ENABLE_PLASMA`, `ENABLE_LAPACKE`) write to the same file name, so use separate directories or delete old files. `ENABLE_MKL=ON` cannot be combined with `ENABLE_PLASMA=ON` (PLASMA is built against OpenBLAS).
+The thread count is set with `OMP_NUM_THREADS` (threaded BLAS / PLASMA); `run.sh` starts the binary under `numactl --interleave=all` (if installed) because one thread generates the matrix. `--tiles_start` and `--tiles_stop` are accepted and ignored. `--plasma_nb` (default 512, at most 65536) is the PLASMA tile size and is only used when built with `ENABLE_PLASMA=ON`. In a PLASMA build, a value other than 512 adds an `nb<value>_` tag to the result file name. Builds with different column sets (`ENABLE_PLASMA`, `ENABLE_LAPACKE`) write to the same file name, so use separate directories or delete old files. `ENABLE_MKL=ON` cannot be combined with `ENABLE_PLASMA=ON` (PLASMA is built against OpenBLAS).
 
 ```bash
 sbatch run.sh   # sweeps N=1024..65536 (see PLASMA boundary note)

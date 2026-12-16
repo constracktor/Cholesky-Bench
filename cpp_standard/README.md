@@ -2,7 +2,7 @@
 
 A baseline that shows what plain C++20 gives you without any runtime of its own: tasks are `std::async` calls ordered by `std::shared_future`s, loops are `std::for_each(std::execution::par, ...)`. There is no thread pool, scheduler or placement, so it is not an asynchronous many-task runtime. Compare the task modes with the other runtimes only up to 128 tiles per dimension (see [Limits](#limits)); the loop modes run at every tile count.
 
-In the task modes the futures only order the tasks (`std::shared_future<void>`); the tiles are updated in place. The task graph is the same as in the other variants.
+In the task modes the futures only order the tasks (`std::shared_future<void>`); the tiles are updated in place. The task graph is the standard right-looking tiled one.
 
 ## Variants
 

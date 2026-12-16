@@ -27,7 +27,7 @@ Common dependencies are listed in the [top-level README](../README.md#dependenci
 
 | Option | Default | Description |
 |--------|---------|-------------|
-| `ENABLE_DYNAMIC_SCHEDULE` | `OFF` | Use `schedule(dynamic,1)` on the trailing-update worksharing loops in `for_collapse`. Requires the LLVM toolchain; rejected at compile time with GCC. |
+| `ENABLE_DYNAMIC_SCHEDULE` | `OFF` | Use `schedule(dynamic,1)` on the trailing-update worksharing loops in `for_collapse`. Requires the LLVM toolchain; `compile.sh gcc` rejects it (libgomp does not support a dynamic schedule on this non-rectangular collapsed loop). |
 
 ```bash
 # GCC build with validation enabled
@@ -40,7 +40,7 @@ ENABLE_DYNAMIC_SCHEDULE=ON ./compile.sh llvm
 ## Run
 
 ```bash
-OMP_NUM_THREADS=128 OMP_PROC_BIND=spread,close OMP_PLACES=numa_domains \
+OMP_NUM_THREADS=128 OMP_PROC_BIND=spread,close OMP_PLACES=numa_domains OMP_MAX_TASK_PRIORITY=16 \
   ./build/cholesky_openmp \
   --loop 1 --size_start 1024 --size_stop 65536 \
   --tiles_start 64 --tiles_stop 64
@@ -54,5 +54,5 @@ The thread count is set with `OMP_NUM_THREADS`. `OMP_PLACES=numa_domains` is an 
 
 ```bash
 sbatch run.sh          # gcc runtime (default)
-sbatch run.sh llvm     # llvm runtime (run.sh sets OMP_PROC_BIND=spread,close, OMP_PLACES=numa_domains)
+sbatch run.sh llvm     # llvm runtime
 ```

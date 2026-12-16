@@ -4,7 +4,7 @@
 
 | Mode | Description |
 |------|-------------|
-| `stf` | Fully asynchronous tiled factorization using [StarPU](https://starpu.gitlabpages.inria.fr/) in sequential-task-flow style: tasks are submitted in program order and dependencies are inferred from the tile access modes (R/RW). The scheduler is selected at runtime via `STARPU_SCHED` (default `lws`). |
+| `stf` | Fully asynchronous tiled factorization using [StarPU](https://starpu.gitlabpages.inria.fr/) in sequential-task-flow style: tasks are submitted in program order and dependencies are inferred from the tile access modes (R/RW). |
 | `stf_sync` | Barrier-synchronized variant of `stf`: the same tasks, but `starpu_task_wait_for_all()` follows each of the POTRF, TRSM and SYRK/GEMM phases of every step |
 
 ## Dependencies

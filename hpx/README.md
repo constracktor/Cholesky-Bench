@@ -31,7 +31,7 @@ No runtime-specific build options; the common ones are in the [top-level README]
 
 ```bash
 ./build/cholesky_hpx \
-  --hpx:threads=128 \
+  --hpx:threads=128 --hpx:bind=compact \
   --loop 1 --size_start 1024 --size_stop 65536 \
   --tiles_start 64 --tiles_stop 64
 ```

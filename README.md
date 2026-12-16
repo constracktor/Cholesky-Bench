@@ -54,7 +54,7 @@ These can be set as environment variables before calling `compile.sh`:
 Further options are described in the runtime READMEs.
 
 ```bash
-# GCC build with validation enabled
+# Build with validation enabled
 ENABLE_VALIDATION=ON ./compile.sh
 
 # Measure pure scheduling overhead
@@ -81,6 +81,8 @@ The binaries can also be started directly from the runtime directory (`./build/c
 | `--size_start` / `--size_stop` | 32 / 128 | Problem size range (doubled each step) |
 | `--tiles_start` / `--tiles_stop` | 16 / 32 | Tile count range (doubled each step). Accepted but ignored by the `reference/` binary, which has no tiling axis. |
 | `--plasma_nb` | 512 | PLASMA tile size. Only accepted by the `reference/` binary (used when built with `ENABLE_PLASMA=ON`). |
+| `--threads` | runtime default | Worker thread count. Only `starpu/` and `ttg/`; the others use `--hpx:threads` (HPX), `OMP_NUM_THREADS` (OpenMP, `reference/`) or all hardware threads (`cpp_standard/`). |
+| `--placement` | `owner` (`interleave` in `ttg/`) | Memory/task placement. Only `hpx/` and `starpu/` (`owner\|none`) and `ttg/` (`interleave\|none`); see the runtime READMEs. |
 
 Every option is written either `--name value` or `--name=value`. The loop, size and tile values must be positive integers; invalid values, missing values and repeated options stop the program with an error, and so do unknown options (except in `ttg/`, which passes options it does not know to PaRSEC). `-h`/`--help` prints the options. The tiled runtimes skip combinations where the problem size is not divisible by the tile count and stop with an error if no combination is left.
 
