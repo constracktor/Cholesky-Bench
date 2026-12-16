@@ -1,5 +1,4 @@
 # Shared helpers: reading result files and the plot style.
-# Based on https://github.com/constracktor/plotting_framework (async_potrf)
 import glob
 import os
 import re
