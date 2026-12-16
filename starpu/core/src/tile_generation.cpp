@@ -7,11 +7,10 @@
 #include "tile_generation.hpp"
 
 #include <algorithm>
-#include <cctype>
+#include <bit>
 #include <cstdint>
-#include <filesystem>
+#include <cstdlib>
 #include <map>
-#include <string>
 
 #ifndef DISABLE_COMPUTATION
 #include <random>
@@ -151,20 +150,18 @@ constexpr int mask_word_bits = 32;  // bits per word of starpu_task::workerids
 // Whether tasks are restricted to the NUMA domain of the tile they write (--placement owner)
 bool owner_placed_tasks = true;
 
-// NUMA node of a CPU (from sysfs); 0 when unknown.
-int node_of_cpu(int cpu)
+// NUMA node of every worker, found by probe_node; -1 if StarPU could not tell
+std::vector<int> node_of_worker;
+
+// Runs on every CPU worker: StarPU reports the NUMA node of a page this worker allocated and touched itself, which
+// is the node the worker sits on (first touch)
+void probe_node(void *)
 {
-    namespace fs = std::filesystem;
-    std::error_code ec;
-    for (const auto &e : fs::directory_iterator("/sys/devices/system/cpu/cpu" + std::to_string(cpu), ec))
-    {
-        const std::string name = e.path().filename().string();
-        if (name.rfind("node", 0) == 0 && name.size() > 4 && std::isdigit(static_cast<unsigned char>(name[4])))
-        {
-            return std::stoi(name.substr(4));
-        }
-    }
-    return 0;
+    char *page = static_cast<char *>(std::aligned_alloc(4096, 4096));
+    page[0] = 1;
+    const long nodes = starpu_get_memory_location_bitmap(page, 4096);
+    node_of_worker[starpu_worker_get_id()] = nodes > 0 ? std::countr_zero(static_cast<unsigned long>(nodes)) : -1;
+    std::free(page);
 }
 
 const Domain &domain_of_tile(std::size_t row) { return domains[row % domains.size()]; }  // domains is never empty
@@ -173,11 +170,15 @@ const Domain &domain_of_tile(std::size_t row) { return domains[row % domains.siz
 void init()
 {
     const int n = std::max(static_cast<int>(starpu_cpu_worker_get_count()), 1);
+    node_of_worker.assign(starpu_worker_get_count(), 0);
+    starpu_execute_on_each_worker(probe_node, nullptr, STARPU_CPU);
+    // One NUMA domain if StarPU could not tell the node of some worker
+    const bool known =
+        std::all_of(node_of_worker.begin(), node_of_worker.begin() + n, [](int node) { return node >= 0; });
     std::map<int, std::vector<int>> by_node;
     for (int w = 0; w < n; ++w)
     {
-        const int id = starpu_worker_get_bindid(w);
-        by_node[id >= 0 ? node_of_cpu(id) : 0].push_back(w);  // node 0 without NUMA info
+        by_node[known ? node_of_worker[w] : 0].push_back(w);
     }
     const std::size_t words = (static_cast<std::size_t>(n) + mask_word_bits - 1) / mask_word_bits;
     domains.clear();
