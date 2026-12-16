@@ -99,15 +99,31 @@ def set_style():
     matplotlib.rcParams.update({"lines.linewidth": 2})
 
 
+def has_rows(path):
+    """False if the file has no row under its first header: empty, or a run that wrote its header and then failed
+    (the same rule as in plot_object, which reads only the runs with the first header)."""
+    with open(path) as f:
+        lines = [line.strip() for line in f if line.strip()]
+    current = None
+    for line in lines:
+        if line.startswith(NON_MODE_COLUMNS[0]):
+            current = line
+        elif current == lines[0]:
+            return True
+    return False
+
+
 def find_reference_file(data_dirs):
-    """Newest reference size-sweep file (runtimes_reference_cholesky_size_<loop>.txt), or None."""
+    """Newest reference size-sweep file (runtimes_reference_cholesky_size_<loop>.txt); without one, the newest
+    single-size run (runtimes_reference_cholesky_<loop>.txt); or None."""
     candidates = []
     for directory in data_dirs:
         for sub in ("", "reference"):
-            candidates += glob.glob(os.path.join(directory, sub, "runtimes_reference_cholesky_size_*.txt"))
-    regex = re.compile(r"cholesky_size_(\d+)\.txt$")
-    candidates = [c for c in candidates if regex.search(c)]
-    return max(candidates, key=os.path.getmtime) if candidates else None
+            candidates += glob.glob(os.path.join(directory, sub, "runtimes_reference_cholesky_*.txt"))
+    regex = re.compile(r"cholesky_(size_)?\d+\.txt$")
+    candidates = [c for c in candidates if regex.search(c) and has_rows(c)]
+    # a size sweep beats a single size, then the newest
+    return max(candidates, key=lambda c: ("_size_" in os.path.basename(c), os.path.getmtime(c))) if candidates else None
 
 
 def find_result_files(kind, data_dirs, placement=""):
@@ -129,7 +145,7 @@ def find_result_files(kind, data_dirs, placement=""):
                 candidates += glob.glob(os.path.join(directory, sub, pattern))
         # "tile" must not match "tile_size": the suffix after kind is the loop count only
         regex = re.compile(r"cholesky_%s_%s(\d+)\.txt$" % (kind, infix))
-        candidates = [c for c in candidates if regex.search(c)]
+        candidates = [c for c in candidates if regex.search(c) and has_rows(c)]
         if candidates:
             found[runtime] = max(candidates, key=os.path.getmtime)
     return found
@@ -172,6 +188,8 @@ class plot_object:
             raw[(raw[:, 1] == size) & (raw[:, 3] == tiles)] for size, tiles in keys
         ]
         self.threads = int(raw[0, 0])
+        if len(set(raw[:, 0])) > 1:
+            print("warning: %s mixes thread counts %s" % (filepath, sorted({int(t) for t in raw[:, 0]})))
 
     def column(self, name):
         return self.header.index(name)

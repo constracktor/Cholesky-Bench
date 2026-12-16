@@ -71,7 +71,7 @@ def draw_reference(ax, ref, axis, fixed, xs):
         else:
             x = np.log2(sizes)
             keep = ~np.isnan(values) & (x >= min(xs)) & (x <= max(xs))
-            if np.any(keep):
+            if keep.sum() >= 2:  # a single point would be invisible
                 ax.plot(x[keep], values[keep], color="black", linestyle=style, linewidth=1.5, label=label, zorder=1)
 
 
@@ -79,7 +79,9 @@ def finish(ax, axis, fixed, x, metric, ymax):
     ax.grid()
     if metric == "flops":
         ax.set_ylabel("Performance in GFLOP/s")
-        if ymax is not None:
+        if axis == "size":
+            ax.set_yscale("log")  # GFLOP/s spans orders of magnitude over the sizes
+        elif ymax is not None:
             ax.set_ylim(0, ymax)
     else:
         ax.set_yscale("log")
@@ -123,11 +125,11 @@ def plot_sweep(kind, axis, data_dirs, mode, metric="flops", ymax=None):
             label, color, marker = RUNTIMES[runtime]
             # all modes of this runtime
             fig, ax = plt.subplots(figsize=(8, 6))
-            x = None
+            x = []
             if len(idx) > 0:
                 for i, name in enumerate(data.modes):
                     mode_label, mode_color, mode_line = mode_style(name, i)
-                    x = draw(
+                    x += list(draw(
                         ax,
                         data,
                         name,
@@ -136,13 +138,13 @@ def plot_sweep(kind, axis, data_dirs, mode, metric="flops", ymax=None):
                         fmt=marker + mode_line,
                         c=mode_color,
                         label=mode_label,
-                    )
+                    ))
             if len(noidx) > 0:
                 for i, name in enumerate(nodata.modes):
                     if MODE_ALIASES.get(name, name) not in PLACED_MODES:
                         continue
                     mode_label, mode_color, mode_line = mode_style(name, i)
-                    x = draw(
+                    x += list(draw(
                         ax,
                         nodata,
                         name,
@@ -152,13 +154,13 @@ def plot_sweep(kind, axis, data_dirs, mode, metric="flops", ymax=None):
                         c=mode_color,
                         mfc="white",
                         label=mode_label + " (no placement)",
-                    )
-            if x is None:
+                    ))
+            if not x:
                 plt.close(fig)
                 continue
             draw_reference(ax, ref, axis, fixed, x)
             finish(ax, axis, fixed, x, metric, ymax)
-            ax.set_title("%s, %s %s, %d threads" % (label, FIXED[axis], tag, (data if data is not None else nodata).threads), fontsize=14, y=1.2)
+            ax.set_title("%s, %s %s, %d threads" % (label, FIXED[axis], tag, (data if data is not None else nodata).threads), fontsize=14)
             legend_below(fig, ax, 2)
             figures.append((fig, ax, "%s_%s_%s.pdf" % (prefix, runtime, tag)))
             # best mode per sweep point for the comparison
@@ -167,17 +169,20 @@ def plot_sweep(kind, axis, data_dirs, mode, metric="flops", ymax=None):
                 best[(runtime, False)] = (data, idx, winner)
         for runtime, nodata in noplace_sets.items():
             noidx = select(nodata, axis, fixed)
-            winner = best_modes(nodata, noidx, metric) if len(noidx) else None
+            winner = best_modes(nodata, noidx, metric, placed_only=True) if len(noidx) else None
             if winner is not None:
                 best[(runtime, True)] = (nodata, noidx, winner)
         if len({runtime for runtime, _ in best}) >= 2:
             figures.append(best_figure(best, ref, axis, fixed, tag, metric, ymax, prefix))
-        save_common(figures, metric, ymax)
+        save_common(figures, axis, metric, ymax)
 
 
-def best_modes(data, idx, metric):
-    """Index of the best mode at each sweep point, None if there are no values."""
+def best_modes(data, idx, metric, placed_only=False):
+    """Index of the best mode at each sweep point, None if there are no values. placed_only: only the modes that
+    depend on the placement (for the runs without placement, as in the per-runtime figures)."""
     table = np.array([data.values(m)[idx] for m in data.modes])
+    if placed_only:
+        table[[MODE_ALIASES.get(m, m) not in PLACED_MODES for m in data.modes]] = np.nan
     if np.all(np.isnan(table)):
         return None
     if metric == "flops":
@@ -210,14 +215,14 @@ def best_figure(best, ref, axis, fixed, tag, metric, ymax, prefix):
         xs += list(x)
     draw_reference(ax, ref, axis, fixed, xs)
     finish(ax, axis, fixed, xs, metric, ymax)
-    ax.set_title("Best mode per runtime, %s %s" % (FIXED[axis], tag), fontsize=14, y=1.2 if axis == "tiles" else 1.0)
+    ax.set_title("Best mode per runtime, %s %s" % (FIXED[axis], tag), fontsize=14)
     legend_below(fig, ax, 3)
     return fig, ax, "%s_best_%s.pdf" % (prefix, tag)
 
 
-def save_common(figures, metric, ymax):
+def save_common(figures, axis, metric, ymax):
     """All figures of one sweep point share the y limit: the next 500 above the highest value of any of them."""
-    if metric == "flops" and ymax is None and figures:
+    if metric == "flops" and ymax is None and figures and axis == "tiles":
         ymax = (np.floor(max(ax.dataLim.y1 for _, ax, _ in figures) / 500) + 1) * 500
         for _, ax, _ in figures:
             ax.set_ylim(0, ymax)

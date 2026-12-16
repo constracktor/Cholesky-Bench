@@ -5,10 +5,11 @@
 # Usage: ./run.sh [--data DIR...] [--mode median|mean] [--ymax N] [--metric flops|runtime] ...
 set -e
 cd "$(dirname "${BASH_SOURCE[0]}")"
-if [ ! -d plot_env ]; then
+if [ ! -f plot_env/.installed ]; then
   python3 -m venv plot_env
   source plot_env/bin/activate
   pip3 install --no-cache-dir -r requirements.txt
+  touch plot_env/.installed
 else
   source plot_env/bin/activate
 fi
