@@ -23,8 +23,8 @@ All runtimes are built with CMake (≥ 3.23) and C++20 and managed via [Spack](h
 
 | Dependency | Tiled runtimes | Reference |
 |---|---|---|
-| OpenBLAS 0.3.34 (sequential) | ✓ (default) | — |
-| OpenBLAS 0.3.34 (`threads=openmp`) | — | ✓ (default) |
+| OpenBLAS develop, pinned to e4a2fad (sequential) | ✓ (default) | — |
+| OpenBLAS develop, pinned to e4a2fad (`threads=openmp`) | — | ✓ (default) |
 | Intel oneMKL (sequential) | optional (`ENABLE_MKL=ON`) | — |
 | Intel oneMKL (`intel_thread`) | — | optional (`ENABLE_MKL=ON`) |
 | GCC 16.2.0 | ✓ | ✓ |

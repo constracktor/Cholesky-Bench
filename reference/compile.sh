@@ -75,10 +75,10 @@ if command -v spack &>/dev/null; then
     if [[ "$ENABLE_PLASMA" == "ON" ]]; then
       # PLASMA uses 32-bit integers, so it needs (and brings) a non-ILP64 OpenBLAS; loading a second, ILP64
       # OpenBLAS next to it would mix the two integer ABIs.
-      spack load plasma@24.8.7 ^openblas@0.3.34 threads=openmp ~ilp64 %gcc@16.2.0
+      spack load plasma@24.8.7 ^openblas@git.e4a2fad16213d5b69f0aa36e9b9bf220edc7f17f=develop threads=openmp ~ilp64 %gcc@16.2.0
     elif [[ "$ENABLE_MKL" == "OFF" ]]; then
       # OpenBLAS built with OpenMP threading
-      spack load openblas@0.3.34 threads=openmp ilp64=true %gcc@16.2.0
+      spack load openblas@git.e4a2fad16213d5b69f0aa36e9b9bf220edc7f17f=develop threads=openmp ilp64=true %gcc@16.2.0
     fi
 
   else

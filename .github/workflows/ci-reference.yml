@@ -31,19 +31,19 @@ jobs:
         run: |
           spack compiler find
           spack external find
-          spack install --no-check-signature plasma@24.8.7 ^openblas@0.3.34 threads=openmp ~ilp64
-          spack install --no-check-signature openblas@0.3.34 threads=openmp ilp64=true
+          spack install --no-check-signature plasma@24.8.7 ^openblas@git.e4a2fad16213d5b69f0aa36e9b9bf220edc7f17f=develop threads=openmp ~ilp64
+          spack install --no-check-signature openblas@git.e4a2fad16213d5b69f0aa36e9b9bf220edc7f17f=develop threads=openmp ilp64=true
 
       - name: Push to binary cache
         run: |
           set -o pipefail
           spack buildcache push --base-image ubuntu:24.04 --unsigned --update-index --without-build-dependencies \
-            ci-buildcache plasma@24.8.7 openblas@0.3.34 threads=openmp ilp64=true 2>&1 | tee push.log || { echo "::error::$(tail -n 60 push.log | sed -z 's/\n/%0A/g')"; exit 1; }
+            ci-buildcache plasma@24.8.7 openblas@git.e4a2fad16213d5b69f0aa36e9b9bf220edc7f17f=develop threads=openmp ilp64=true 2>&1 | tee push.log || { echo "::error::$(tail -n 60 push.log | sed -z 's/\n/%0A/g')"; exit 1; }
 
       - name: Configure, build and validate (PLASMA)
         working-directory: reference
         run: |
-          eval $(spack load --sh plasma@24.8.7 ^openblas@0.3.34 threads=openmp ~ilp64)
+          eval $(spack load --sh plasma@24.8.7 ^openblas@git.e4a2fad16213d5b69f0aa36e9b9bf220edc7f17f=develop threads=openmp ~ilp64)
           cmake -B build \
             -DCMAKE_BUILD_TYPE=Release \
             -DENABLE_VALIDATION=ON \
@@ -66,7 +66,7 @@ jobs:
       - name: Configure, build and validate (ILP64 OpenBLAS, no PLASMA)
         working-directory: reference
         run: |
-          eval $(spack load --sh openblas@0.3.34 threads=openmp ilp64=true)
+          eval $(spack load --sh openblas@git.e4a2fad16213d5b69f0aa36e9b9bf220edc7f17f=develop threads=openmp ilp64=true)
           cmake -B build-ilp64 \
             -DCMAKE_BUILD_TYPE=Release \
             -DENABLE_VALIDATION=ON

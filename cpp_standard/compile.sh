@@ -58,7 +58,7 @@ if command -v spack &>/dev/null; then
     module load gcc/16.2.0
     export CC=gcc
     export CXX=g++
-    spack load openblas@0.3.34 threads=none %gcc@16.2.0
+    spack load openblas@git.e4a2fad16213d5b69f0aa36e9b9bf220edc7f17f=develop threads=none %gcc@16.2.0
     spack load intel-tbb@2021.12.0 %gcc@16.2.0
 
   else
