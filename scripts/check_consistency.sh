@@ -32,8 +32,8 @@ for r in $ALL; do
   check "$r/CMakeLists.txt: CMake 3.23 and C++20" \
     bash -c "grep -q 'cmake_minimum_required(VERSION 3.23)' $r/CMakeLists.txt && grep -q 'CMAKE_CXX_STANDARD 20' $r/CMakeLists.txt"
   check "$r/CMakeLists.txt: executable cholesky_$r" grep -q "add_executable(cholesky_$r " "$r/CMakeLists.txt"
-  check "$r/compile.sh: Release build, GCC 16.2.0, OpenBLAS 0.3.34" \
-    bash -c "grep -q 'CMAKE_BUILD_TYPE=Release' $r/compile.sh && grep -q 'gcc@16.2.0' $r/compile.sh && grep -q 'openblas@0.3.34' $r/compile.sh"
+  check "$r/compile.sh: Release build, GCC 16.2.0, OpenBLAS develop e4a2fad" \
+    bash -c "grep -q 'CMAKE_BUILD_TYPE=Release' $r/compile.sh && grep -q 'gcc@16.2.0' $r/compile.sh && grep -q 'openblas@git.e4a2fad16213d5b69f0aa36e9b9bf220edc7f17f=develop' $r/compile.sh"
   check "$r/compile.sh: ENABLE_MKL and ENABLE_VALIDATION" \
     bash -c "grep -q 'ENABLE_MKL' $r/compile.sh && grep -q 'ENABLE_VALIDATION' $r/compile.sh"
   # driver

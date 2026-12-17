@@ -31,19 +31,19 @@ jobs:
         run: |
           spack compiler find
           spack external find
-          spack install --no-check-signature openblas@0.3.34 threads=none
+          spack install --no-check-signature openblas@git.e4a2fad16213d5b69f0aa36e9b9bf220edc7f17f=develop threads=none
           spack install --no-check-signature intel-tbb@2021.12.0
 
       - name: Push to binary cache
         run: |
           set -o pipefail
           spack buildcache push --base-image ubuntu:24.04 --unsigned --update-index --without-build-dependencies \
-            ci-buildcache openblas@0.3.34 threads=none os=ubuntu24.04 intel-tbb@2021.12.0 os=ubuntu24.04 2>&1 | tee push.log || { echo "::error::$(tail -n 60 push.log | sed -z 's/\n/%0A/g')"; exit 1; }
+            ci-buildcache openblas@git.e4a2fad16213d5b69f0aa36e9b9bf220edc7f17f=develop threads=none os=ubuntu24.04 intel-tbb@2021.12.0 os=ubuntu24.04 2>&1 | tee push.log || { echo "::error::$(tail -n 60 push.log | sed -z 's/\n/%0A/g')"; exit 1; }
 
       - name: Configure, build and validate
         working-directory: cpp_standard
         run: |
-          eval $(spack load --sh openblas@0.3.34 threads=none)
+          eval $(spack load --sh openblas@git.e4a2fad16213d5b69f0aa36e9b9bf220edc7f17f=develop threads=none)
           eval $(spack load --sh intel-tbb@2021.12.0)
           cmake -B build \
             -DCMAKE_BUILD_TYPE=Release \
@@ -67,7 +67,7 @@ jobs:
       - name: Build and run without computation
         working-directory: cpp_standard
         run: |
-          eval $(spack load --sh openblas@0.3.34 threads=none)
+          eval $(spack load --sh openblas@git.e4a2fad16213d5b69f0aa36e9b9bf220edc7f17f=develop threads=none)
           eval $(spack load --sh intel-tbb@2021.12.0)
           cmake -B build-nocompute \
             -DCMAKE_BUILD_TYPE=Release \

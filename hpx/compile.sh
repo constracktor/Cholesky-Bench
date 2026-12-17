@@ -49,7 +49,7 @@ if command -v spack &>/dev/null; then
   if [[ "$HOSTNAME" == "nasrin0" || "$HOSTNAME" == "nasrin1" ]]; then
     module load gcc/16.2.0
     spack load hpx@2.0.0 %gcc@16.2.0 ^boost@1.90.0 ^hwloc@2.13.0
-    spack load openblas@0.3.34 threads=none %gcc@16.2.0
+    spack load openblas@git.e4a2fad16213d5b69f0aa36e9b9bf220edc7f17f=develop threads=none %gcc@16.2.0
 
   else
     echo "Hostname is $HOSTNAME — no action taken."

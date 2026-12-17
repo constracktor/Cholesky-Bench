@@ -18,7 +18,7 @@ Common dependencies are listed in the [top-level README](../README.md#dependenci
 | Dependency | |
 |---|---|
 | PLASMA 24.8.7 | optional (`ENABLE_PLASMA=ON`; built against a non-ILP64 OpenBLAS) |
-| OpenBLAS 0.3.34 `threads=openmp ilp64=true` | loaded by `compile.sh` when neither `ENABLE_PLASMA` nor `ENABLE_MKL` is ON |
+| OpenBLAS develop (e4a2fad) `threads=openmp ilp64=true` | loaded by `compile.sh` when neither `ENABLE_PLASMA` nor `ENABLE_MKL` is ON |
 
 ## Build
 
