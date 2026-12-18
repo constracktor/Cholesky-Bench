@@ -4,7 +4,7 @@
 
 | Mode | Description |
 |------|-------------|
-| `async_future` | Fully asynchronous tasking with dataflow using `hpx::shared_future<vector>` |
+| `async_future` | Fully asynchronous tasking with dataflow using `hpx::shared_future<vector>`; runs on one or more localities |
 | `sync_future` | Manually synchronized tasking with dataflow using `hpx::shared_future<vector>` |
 | `loop_one` | Naive fork-join with dynamic schedule for trailing-update |
 | `loop_two` | Nested fork-join (parallel loop over rows, inner parallel loop over columns) with dynamic schedule for trailing-update |
@@ -47,3 +47,16 @@ sbatch run.sh          # both placements, one after the other (default)
 sbatch run.sh owner    # owner placement only
 sbatch run.sh none     # no placement only
 ```
+
+### Multiple localities
+
+`async_future` also runs on several HPX localities (processes); all other modes are single-locality only and are skipped when more than one locality runs. HPX needs networking (the Spack default `networking=tcp`). Tile row `i` belongs to locality `i % localities`: each locality generates its own tiles, runs the tasks that write them and sends every finished tile to the localities that read it. The time is taken between two barriers over all localities; locality 0 prints and writes the result file, and `threads` is the total over all localities.
+
+```bash
+# SLURM: one locality per task
+srun -n 2 -c 64 ./build/cholesky_hpx --hpx:threads=64 --size_start 65536 --size_stop 65536 --tiles_start 64 --tiles_stop 64
+# HPX launcher, all localities on this node
+hpxrun.py -l 2 -t 64 ./build/cholesky_hpx -- --size_start 65536 --size_stop 65536 --tiles_start 64 --tiles_stop 64
+```
+
+`hpxrun.py` starts one process per locality with `--hpx:localities=2 --hpx:node=<rank>`; the same options can be passed by hand.
