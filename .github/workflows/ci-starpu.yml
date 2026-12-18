@@ -33,19 +33,19 @@ jobs:
           spack compiler find
           spack external find
           # StarPU's Python interface is not used and its build fails; configure skips it with enable_starpupy=no
-          enable_starpupy=no spack install --no-check-signature starpu@1.4.12 ~mpi ~examples ~fortran ~openmp 2>&1 | tee -a install.log || { echo "::error::$( { grep -v -E 'libtool|compile:' install.log | grep -n -i -E 'error|[*][*][*]|fatal|killed|no space' | tail -n 15 | cut -c1-200; echo ----; grep -v -E 'libtool|compile:' install.log | tail -n 15 | cut -c1-200; } | sed -z 's/\n/%0A/g')"; exit 1; }
+          enable_starpupy=no spack install --no-check-signature starpu@1.4.12 +mpi ~examples ~fortran ~openmp ^openmpi 2>&1 | tee -a install.log || { echo "::error::$( { grep -v -E 'libtool|compile:' install.log | grep -n -i -E 'error|[*][*][*]|fatal|killed|no space' | tail -n 15 | cut -c1-200; echo ----; grep -v -E 'libtool|compile:' install.log | tail -n 15 | cut -c1-200; } | sed -z 's/\n/%0A/g')"; exit 1; }
           spack install --no-check-signature openblas@0.3.34 threads=none 2>&1 | tee -a install.log || { echo "::error::$( { grep -v -E 'libtool|compile:' install.log | grep -n -i -E 'error|[*][*][*]|fatal|killed|no space' | tail -n 15 | cut -c1-200; echo ----; grep -v -E 'libtool|compile:' install.log | tail -n 15 | cut -c1-200; } | sed -z 's/\n/%0A/g')"; exit 1; }
 
       - name: Push to binary cache
         run: |
           set -o pipefail
           spack buildcache push --base-image ubuntu:24.04 --unsigned --update-index --without-build-dependencies \
-            ci-buildcache starpu@1.4.12 os=ubuntu24.04 openblas@0.3.34 threads=none os=ubuntu24.04 2>&1 | tee push.log || { echo "::error::$(tail -n 60 push.log | sed -z 's/\n/%0A/g')"; exit 1; }
+            ci-buildcache starpu@1.4.12 +mpi os=ubuntu24.04 openmpi os=ubuntu24.04 openblas@0.3.34 threads=none os=ubuntu24.04 2>&1 | tee push.log || { echo "::error::$(tail -n 60 push.log | sed -z 's/\n/%0A/g')"; exit 1; }
 
       - name: Configure, build and validate
         working-directory: starpu
         run: |
-          eval $(spack load --sh starpu@1.4.12 openblas@0.3.34 threads=none)
+          eval $(spack load --sh starpu@1.4.12 +mpi openmpi openblas@0.3.34 threads=none)
           cmake -B build \
             -DCMAKE_BUILD_TYPE=Release \
             -DENABLE_VALIDATION=ON
@@ -66,11 +66,25 @@ jobs:
           fi
           echo "All residuals within tolerance."
 
+      - name: Run on two ranks
+        working-directory: starpu
+        run: |
+          set -o pipefail
+          eval $(spack load --sh starpu@1.4.12 +mpi openmpi openblas@0.3.34 threads=none)
+          STARPU_SILENT=1 mpirun -n 2 --oversubscribe ./build/cholesky_starpu \
+            --threads 1 --size_start 64 --size_stop 64 --tiles_start 2 --tiles_stop 4 --loop 1 \
+            2>stderr.txt | tee stdout.txt
+          cat stderr.txt
+          if grep -q "Validation warning" stderr.txt || ! grep -q "\[validate\]" stdout.txt; then
+            echo "FAILED: two-rank validation"
+            exit 1
+          fi
+
       - name: Run without placement
         working-directory: starpu
         run: |
           set -o pipefail
-          eval $(spack load --sh starpu@1.4.12 openblas@0.3.34 threads=none)
+          eval $(spack load --sh starpu@1.4.12 +mpi openmpi openblas@0.3.34 threads=none)
           rm -f runtimes_*noplace*.txt
           STARPU_SILENT=1 ./build/cholesky_starpu \
             --threads 2 --size_start 64 --size_stop 64 --tiles_start 2 --tiles_stop 4 --loop 1 --placement none \
@@ -92,7 +106,7 @@ jobs:
       - name: Build and run without computation
         working-directory: starpu
         run: |
-          eval $(spack load --sh starpu@1.4.12 openblas@0.3.34 threads=none)
+          eval $(spack load --sh starpu@1.4.12 +mpi openmpi openblas@0.3.34 threads=none)
           cmake -B build-nocompute \
             -DCMAKE_BUILD_TYPE=Release \
             -DDISABLE_COMPUTATION=ON
