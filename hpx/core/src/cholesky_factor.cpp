@@ -11,7 +11,21 @@
 #include <cmath>
 #include <hpx/algorithm.hpp>
 #include <hpx/execution.hpp>
+#include <hpx/hpx.hpp>
 #include <iostream>
+
+namespace cpu
+{
+namespace
+{
+// Final tiles owned by other localities, set when the owner sends them
+std::vector<hpx::promise<std::vector<double>>> remote_tiles;
+}  // namespace
+
+void receive_tile(std::size_t index, std::vector<double> tile) { remote_tiles[index].set_value(std::move(tile)); }
+}  // namespace cpu
+
+HPX_PLAIN_ACTION(cpu::receive_tile, receive_tile_action)
 
 namespace cpu
 {
@@ -22,12 +36,77 @@ inline std::size_t isqrt_exact(std::size_t x)
     return static_cast<std::size_t>(std::lround(std::sqrt(static_cast<double>(x))));
 }
 
+void prepare_remote_tiles(Tiled_future_matrix &ft_tiles)
+{
+    const std::size_t n_tiles = isqrt_exact(ft_tiles.size());
+    remote_tiles.clear();
+    if (hpx::get_num_localities(hpx::launch::sync) == 1)
+    {
+        return;
+    }
+    remote_tiles.resize(ft_tiles.size());
+    for (std::size_t i = 0; i < n_tiles; i++)
+    {
+        if (tile_locality(i) == hpx::get_locality_id())
+        {
+            continue;
+        }
+        for (std::size_t j = 0; j <= i; j++)
+        {
+            ft_tiles[i * n_tiles + j] = remote_tiles[i * n_tiles + j].get_future();
+        }
+    }
+}
+
+void release_remote_tiles() { remote_tiles.clear(); }
+
+// Send the final tile (row, col) to the other localities owning a later row: only those read it
+void send_final_tile(
+    std::size_t row, std::size_t col, std::size_t n_tiles, const hpx::shared_future<std::vector<double>> &tile)
+{
+    static const std::size_t n_localities = hpx::get_num_localities(hpx::launch::sync);
+    std::vector<hpx::id_type> readers;
+    std::vector<bool> seen(n_localities, false);
+    seen[hpx::get_locality_id()] = true;
+    for (std::size_t r = row + 1; r < n_tiles && readers.size() + 1 < n_localities; r++)
+    {
+        const std::uint32_t locality = tile_locality(r);
+        if (!seen[locality])
+        {
+            seen[locality] = true;
+            readers.push_back(hpx::naming::get_id_from_locality_id(locality));
+        }
+    }
+    if (readers.empty())
+    {
+        return;
+    }
+    tile.then(
+        [readers, index = row * n_tiles + col](const hpx::shared_future<std::vector<double>> &f)
+        {
+            for (const auto &reader : readers)
+            {
+                hpx::post<receive_tile_action>(reader, index, f.get());
+            }
+        });
+}
+
 // Tiled Cholesky Algorithm
 void right_looking_cholesky_tiled(Variant variant, Tiled_future_matrix &ft_tiles)
 {
-    // Parameters
-    const int N = static_cast<int>(isqrt_exact(ft_tiles[0].get().size()));
+    // Parameters: tasks run on the locality owning the tile they write
+    const std::uint32_t here = hpx::get_locality_id();
     const std::size_t n_tiles = isqrt_exact(ft_tiles.size());
+    std::size_t first_row = 0;
+    while (first_row < n_tiles && tile_locality(first_row) != here)
+    {
+        first_row++;
+    }
+    if (first_row == n_tiles)
+    {
+        return;
+    }
+    const int N = static_cast<int>(isqrt_exact(ft_tiles[first_row * n_tiles + first_row].get().size()));
     // Variants
     switch (variant)
     {
@@ -35,10 +114,18 @@ void right_looking_cholesky_tiled(Variant variant, Tiled_future_matrix &ft_tiles
         case Variant::async_future:
             for (std::size_t k = 0; k < n_tiles; k++)
             {
-                // POTRF: Compute Cholesky factor L
-                ft_tiles[k * n_tiles + k] = hpx::dataflow(tile_policy(k, k), f_potrf, ft_tiles[k * n_tiles + k], N);
+                if (tile_locality(k) == here)
+                {
+                    // POTRF: Compute Cholesky factor L
+                    ft_tiles[k * n_tiles + k] = hpx::dataflow(tile_policy(k, k), f_potrf, ft_tiles[k * n_tiles + k], N);
+                    send_final_tile(k, k, n_tiles, ft_tiles[k * n_tiles + k]);
+                }
                 for (std::size_t m = k + 1; m < n_tiles; m++)
                 {
+                    if (tile_locality(m) != here)
+                    {
+                        continue;
+                    }
                     // TRSM:  Solve X * L^T = A
                     ft_tiles[m * n_tiles + k] = hpx::dataflow(
                         tile_policy(m, k),
@@ -49,9 +136,14 @@ void right_looking_cholesky_tiled(Variant variant, Tiled_future_matrix &ft_tiles
                         N,
                         Blas_trans,
                         Blas_right);
+                    send_final_tile(m, k, n_tiles, ft_tiles[m * n_tiles + k]);
                 }
                 for (std::size_t m = k + 1; m < n_tiles; m++)
                 {
+                    if (tile_locality(m) != here)
+                    {
+                        continue;
+                    }
                     // SYRK:  A = A - B * B^T
                     ft_tiles[m * n_tiles + m] = hpx::dataflow(
                         tile_policy(m, m), f_syrk, ft_tiles[m * n_tiles + m], ft_tiles[m * n_tiles + k], N);

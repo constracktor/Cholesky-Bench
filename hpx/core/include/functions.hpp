@@ -21,12 +21,20 @@ namespace cpu
 {
 
 /**
- * @brief Run the vector-future Cholesky variants and return wall-clock time in seconds.
- * @param tiled_matrix     futurized flat lower-triangular tile data (mutated in-place)
- * @param variant          task async (async_future) and task sync (sync_future)
+ * @brief Run the vector-future Cholesky variants on all localities and return the wall-clock time in seconds
+ *        measured on this locality between two barriers. Each locality generates the tiles it owns.
+ * @param problem_size     total dimension of the matrix
+ * @param n_tiles          tiles per dimension
+ * @param variant          task async (async_future, any number of localities) and task sync (sync_future, one locality)
+ * @param owner_placed     place tasks and tiles on the owner thread within each locality
+ * @param L                factorized lower-triangular tiles gathered from all localities (only with ENABLE_VALIDATION)
  * @return elapsed time in seconds
  */
-double cholesky_future(Tiled_future_matrix &tiled_matrix, const std::string &variant);
+double cholesky_future(std::size_t problem_size,
+                       std::size_t n_tiles,
+                       const std::string &variant,
+                       bool owner_placed,
+                       Tiled_vector_matrix &L);
 
 /**
  * @brief Run the fork-join Cholesky variants and return wall-clock time in seconds.

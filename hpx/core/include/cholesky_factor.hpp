@@ -53,7 +53,21 @@ inline Variant to_variant(const std::string &s)
 }
 
 /**
+ * @brief Turn the tiles owned by other localities into futures of their final value, set when the owner sends it.
+ *        Call on every locality before any locality starts the factorization; no-op on one locality.
+ * @param ft_tiles     futurized flat lower-triangular tile data
+ */
+void prepare_remote_tiles(Tiled_future_matrix &ft_tiles);
+
+/**
+ * @brief Drop the futures of remote tiles; call on every locality after all localities finished the factorization.
+ */
+void release_remote_tiles();
+
+/**
  * @brief Right-looking tiled Cholesky using vector futures for dependency tracking.
+ *        Each locality creates the tasks writing its own tiles; async_future runs on any number of localities,
+ *        sync_future on one.
  * @param variant      choose between async_future or sync_future
  * @param ft_tiles     futurized flat lower-triangular tile data (mutated in-place)
  */

@@ -14,6 +14,7 @@
 #include <exception>
 #include <fstream>
 #include <hpx/hpx_main.hpp>
+#include <hpx/runtime_distributed.hpp>
 #include <iostream>
 #include <stdexcept>
 #include <string>
@@ -88,6 +89,7 @@ int main(int argc, char *argv[])
     }
     const bool OWNER_PLACED = PLACEMENT == "owner";
     set_tile_placement(OWNER_PLACED);
+    const bool SINGLE_LOCALITY = hpx::get_num_localities(hpx::launch::sync) == 1;
 
     const std::size_t START_SIZE = parse_size("size_start", vm["size_start"].as<std::string>());
     const std::size_t STOP_SIZE = parse_size("size_stop", vm["size_stop"].as<std::string>());
@@ -164,32 +166,32 @@ int main(int argc, char *argv[])
                 };
 #endif
                 ///////////////////////////////////////////////////////////////////////////
-                // futurized
-                std::vector<std::string> f_modes = { "async_future", "sync_future" };
+                // futurized: async_future runs on all localities, the other modes on one only
+                std::vector<std::string> f_modes = { "async_future" };
+                if (SINGLE_LOCALITY)
+                {
+                    f_modes.push_back("sync_future");
+                }
                 for (const auto &mode : f_modes)
                 {
-                    auto f_tiled_matrix = gen_futurized_tiled_matrix(size, n_tiles);
-                    auto cholesky_cpu = cpu::cholesky_future(f_tiled_matrix, mode);
+                    Tiled_vector_matrix L;
+                    auto cholesky_cpu = cpu::cholesky_future(size, n_tiles, mode, OWNER_PLACED, L);
 
                     header += ";" + mode;
                     values += ";" + std::to_string(cholesky_cpu);
 
 #ifdef ENABLE_VALIDATION
-                    Tiled_vector_matrix L(n_tiles * n_tiles);
-                    for (std::size_t i = 0; i < n_tiles; ++i)
-                    {
-                        for (std::size_t j = 0; j <= i; ++j)
-                        {
-                            L[i * n_tiles + j] = f_tiled_matrix[i * n_tiles + j].get();
-                        }
-                    }
                     double residual = cpu::cholesky_residual(size, n_tiles, L);
                     report_residual(mode, residual);
 #endif
                 }
                 ///////////////////////////////////////////////////////////////////////////
                 // loop
-                std::vector<std::string> loop_modes = { "loop_one", "loop_two", "loop_flat" };
+                std::vector<std::string> loop_modes;
+                if (SINGLE_LOCALITY)
+                {
+                    loop_modes = { "loop_one", "loop_two", "loop_flat" };
+                }
                 for (const auto &mode : loop_modes)
                 {
                     auto tiled_matrix = gen_tiled_matrix(size, n_tiles);
@@ -206,6 +208,7 @@ int main(int argc, char *argv[])
                 ///////////////////////////////////////////////////////////////////////////
                 // void-futures: tile data comes from gen_tiled_matrix (generated on the
                 // owner threads unless --placement=none); only the dependency-future matrix is variant-specific.
+                if (SINGLE_LOCALITY)
                 {
                     auto tiles = gen_tiled_matrix(size, n_tiles, OWNER_PLACED);
                     auto dep_tiles = gen_void_tiled_matrix(n_tiles);

@@ -9,16 +9,20 @@
 #include <hpx/algorithm.hpp>
 #include <hpx/modules/topology.hpp>
 #include <hpx/runtime.hpp>
+#include <hpx/runtime_distributed.hpp>
 #ifndef DISABLE_COMPUTATION
 #include <random>
 #endif
 
 namespace
 {
-// Worker thread that owns tile (row, col): rows are distributed cyclically over the NUMA domains and the columns over
-// the threads within a domain. Consecutive worker threads are assumed to share a NUMA domain (--hpx:bind=compact).
-std::size_t tile_owner(std::size_t row, std::size_t col)
+// Worker thread that owns tile (row, col): the rows of this locality are distributed cyclically over the NUMA domains
+// and the columns over the threads within a domain. Consecutive worker threads are assumed to share a NUMA domain
+// (--hpx:bind=compact).
+std::size_t tile_owner(std::size_t global_row, std::size_t col)
 {
+    static const std::size_t n_localities = hpx::get_num_localities(hpx::launch::sync);
+    const std::size_t row = global_row / n_localities;
     static const std::size_t n_threads = hpx::get_num_worker_threads();
     static const std::size_t n_domains = [&]
     {
@@ -31,6 +35,12 @@ std::size_t tile_owner(std::size_t row, std::size_t col)
 
 bool owner_placed_tiles = true;
 }  // namespace
+
+std::uint32_t tile_locality(std::size_t row)
+{
+    static const std::uint32_t n_localities = hpx::get_num_localities(hpx::launch::sync);
+    return static_cast<std::uint32_t>(row % n_localities);
+}
 
 void set_tile_placement(bool owner_placed) { owner_placed_tiles = owner_placed; }
 
@@ -158,6 +168,10 @@ Tiled_future_matrix gen_futurized_tiled_matrix(std::size_t problem_size, std::si
     (void) problem_size;
     for (std::size_t i = 0; i < n_tiles; i++)
     {
+        if (tile_locality(i) != hpx::get_locality_id())
+        {
+            continue;
+        }
         for (std::size_t j = 0; j <= i; j++)
         {
             tiled_matrix[i * n_tiles + j] = hpx::make_ready_future(std::vector<double>{}).share();
@@ -167,6 +181,10 @@ Tiled_future_matrix gen_futurized_tiled_matrix(std::size_t problem_size, std::si
     std::size_t tile_size = problem_size / n_tiles;
     for (std::size_t i = 0; i < n_tiles; i++)
     {
+        if (tile_locality(i) != hpx::get_locality_id())
+        {
+            continue;
+        }
         for (std::size_t j = 0; j <= i; j++)
         {
             tiled_matrix[i * n_tiles + j] = hpx::async(tile_policy(i, j), &gen_tile, i, j, tile_size, n_tiles);
