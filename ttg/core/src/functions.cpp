@@ -11,10 +11,10 @@
 namespace cpu
 {
 
-double cholesky_flow(Tiled_vector_matrix &tiled_matrix)
+double cholesky_flow(Tiled_vector_matrix &tiled_matrix, int tile_size)
 {
     // Cholesky decomposition: K = L * L^T (the timing is done inside, graph construction excluded)
-    return right_looking_cholesky_tiled_ttg(tiled_matrix);
+    return right_looking_cholesky_tiled_ttg(tiled_matrix, tile_size);
 }
 
 double cholesky_flow_sync(Tiled_vector_matrix &tiled_matrix)

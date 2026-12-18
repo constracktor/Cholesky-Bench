@@ -216,21 +216,21 @@ int main(int argc, char *argv[])
                 // TTG dataflow (asynchronous)
                 {
                     auto tiled_matrix = gen_tiled_matrix(size, n_tiles);
-                    auto cholesky_cpu = cpu::cholesky_flow(tiled_matrix);
+                    auto cholesky_cpu = cpu::cholesky_flow(tiled_matrix, static_cast<int>(size / n_tiles));
 
                     header += ";flow";
                     values += ";" + std::to_string(cholesky_cpu);
 
 #ifdef ENABLE_VALIDATION
-                    double residual = cpu::cholesky_residual(size, n_tiles, tiled_matrix);
-                    if (is_root)
+                    if (is_root)  // rank 0 holds all factor tiles
                     {
-                        report_residual("flow", residual);
+                        report_residual("flow", cpu::cholesky_residual(size, n_tiles, tiled_matrix));
                     }
 #endif
                 }
                 ///////////////////////////////////////////////////////////////////////////
-                // TTG tasks with a fence after each phase
+                // TTG tasks with a fence after each phase (single rank only: the tasks work on the local tile storage)
+                if (ttg::default_execution_context().size() == 1)
                 {
                     auto tiled_matrix = gen_tiled_matrix(size, n_tiles);
                     auto cholesky_cpu = cpu::cholesky_flow_sync(tiled_matrix);

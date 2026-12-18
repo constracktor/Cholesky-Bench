@@ -21,10 +21,11 @@ namespace cpu
  *
  * Only the execution (invoke → fence) is timed, not the graph construction.
  *
- * @param tiles  flat lower-triangular tile data (mutated in-place)
+ * @param tiles  flat lower-triangular tile data of this rank (mutated in-place)
+ * @param N      tile size
  * @return elapsed factorization time in seconds
  */
-double right_looking_cholesky_tiled_ttg(Tiled_vector_matrix &tiles);
+double right_looking_cholesky_tiled_ttg(Tiled_vector_matrix &tiles, int N);
 
 /**
  * @brief Right-looking tiled Cholesky with a ttg::fence() after each POTRF, TRSM and SYRK/GEMM phase.

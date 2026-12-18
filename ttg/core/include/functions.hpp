@@ -18,10 +18,11 @@ namespace cpu
 
 /**
  * @brief Run the TTG dataflow Cholesky variant and return wall-clock time in seconds.
- * @param tiled_matrix     flat lower-triangular tile data (mutated in-place)
+ * @param tiled_matrix     flat lower-triangular tile data of this rank (mutated in-place)
+ * @param tile_size        tile size
  * @return elapsed time in seconds
  */
-double cholesky_flow(Tiled_vector_matrix &tiled_matrix);
+double cholesky_flow(Tiled_vector_matrix &tiled_matrix, int tile_size);
 
 /**
  * @brief Run the barrier-synchronized TTG Cholesky variant and return wall-clock time in seconds.

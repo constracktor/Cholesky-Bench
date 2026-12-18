@@ -7,6 +7,8 @@
 #include "cholesky_factor.hpp"
 
 #include "adapter_cblas_fp64.hpp"
+#include "tile_generation.hpp"
+#include <array>
 #include <cassert>
 #include <chrono>
 #include <cmath>
@@ -15,6 +17,20 @@
 #include <tuple>
 #include <utility>
 #include <vector>
+
+// Sending a tile to another rank: the length travels as metadata, the doubles as one contiguous block.
+template <>
+struct ttg::SplitMetadataDescriptor<std::vector<double>>
+{
+    std::size_t get_metadata(const std::vector<double> &t) { return t.size(); }
+
+    auto get_data(std::vector<double> &t)
+    {
+        return std::array<ttg::iovec, 1>{ { { t.size() * sizeof(double), t.data() } } };
+    }
+
+    auto create_from_metadata(const std::size_t &size) { return std::vector<double>(size); }
+};
 
 namespace cpu
 {
@@ -36,7 +52,7 @@ inline std::size_t isqrt_exact(std::size_t x)
     return static_cast<std::size_t>(std::lround(std::sqrt(static_cast<double>(x))));
 }
 
-// Source task: sends every lower-triangular tile to the first task that uses it.
+// Source task (one per rank, key: rank): sends every lower-triangular tile of the rank to the first task that uses it.
 auto make_load(Tiled_vector_matrix &tiles,
                const std::size_t nt,
                ttg::Edge<Key1, Tile> &to_potrf,
@@ -46,10 +62,15 @@ auto make_load(Tiled_vector_matrix &tiles,
 {
     auto f =
         [&tiles,
-         nt](std::tuple<ttg::Out<Key1, Tile>, ttg::Out<Key2, Tile>, ttg::Out<Key2, Tile>, ttg::Out<Key3, Tile>> &out)
+         nt](const Key1 &key,
+             std::tuple<ttg::Out<Key1, Tile>, ttg::Out<Key2, Tile>, ttg::Out<Key2, Tile>, ttg::Out<Key3, Tile>> &out)
     {
         for (std::size_t i = 0; i < nt; ++i)
         {
+            if (tile_owner(i) != static_cast<int>(key[0]))
+            {
+                continue;
+            }
             for (std::size_t j = 0; j <= i; ++j)
             {
                 // Move the tile into the graph; the result task moves the factor back into the same slot.
@@ -73,7 +94,7 @@ auto make_load(Tiled_vector_matrix &tiles,
             }
         }
     };
-    return ttg::make_tt<void>(
+    return ttg::make_tt<Key1>(
         f,
         ttg::edges(),
         ttg::edges(to_potrf, to_trsm, to_syrk, to_gemm),
@@ -245,10 +266,9 @@ auto make_result(Tiled_vector_matrix &tiles, const std::size_t nt, ttg::Edge<Key
 
 }  // namespace
 
-double right_looking_cholesky_tiled_ttg(Tiled_vector_matrix &tiles)
+double right_looking_cholesky_tiled_ttg(Tiled_vector_matrix &tiles, const int N)
 {
     const std::size_t n_tiles = isqrt_exact(tiles.size());
-    const int N = static_cast<int>(isqrt_exact(tiles[0].size()));
 
     // An edge may have several producers: the load task and the chain task feed the same input.
     ttg::Edge<Key1, Tile> syrk_potrf("syrk_potrf");
@@ -263,17 +283,27 @@ double right_looking_cholesky_tiled_ttg(Tiled_vector_matrix &tiles)
     auto op_gemm = make_gemm(N, trsm_gemm_row, trsm_gemm_col, gemm_gemm, gemm_trsm, gemm_gemm);
     auto op_result = make_result(tiles, n_tiles, result);
 
+    // Each task runs on the rank that owns the tile it writes; TTG moves the tiles between ranks along the edges.
+    op_load->set_keymap([](const Key1 &key) { return static_cast<int>(key[0]); });
+    op_potrf->set_keymap([](const Key1 &key) { return tile_owner(key[0]); });
+    op_trsm->set_keymap([](const Key2 &key) { return tile_owner(key[0]); });
+    op_syrk->set_keymap([](const Key2 &key) { return tile_owner(key[1]); });
+    op_gemm->set_keymap([](const Key3 &key) { return tile_owner(key[0]); });
+#ifdef ENABLE_VALIDATION
+    op_result->set_keymap([](const Key2 &) { return 0; });  // the residual is computed on rank 0
+#else
+    op_result->set_keymap([](const Key2 &key) { return tile_owner(key[0]); });
+#endif
+
     auto connected = ttg::make_graph_executable(op_load.get());
     assert(connected);
     (void) connected;
 
     // Time only the asynchronous factorization (invoke -> fence), not the graph construction above.
+    // make_graph_executable and fence both synchronize all ranks, so the time covers the factorization on all ranks.
     auto start = std::chrono::high_resolution_clock::now();
     ttg::execute();
-    if (ttg::default_execution_context().rank() == 0)
-    {
-        op_load->invoke();
-    }
+    op_load->invoke(Key1{ static_cast<std::size_t>(ttg::default_execution_context().rank()) });
     ttg::fence();
     auto stop = std::chrono::high_resolution_clock::now();
     return (stop - start).count() / 1e9;

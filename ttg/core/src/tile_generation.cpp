@@ -71,6 +71,8 @@ std::vector<double> gen_tile(std::size_t row, std::size_t col, std::size_t N, st
 #endif
 }
 
+int tile_owner(std::size_t row) { return static_cast<int>(row % ttg::default_execution_context().size()); }
+
 Tiled_vector_matrix gen_tiled_matrix(std::size_t problem_size, std::size_t n_tiles)
 {
     // Tiled data structure
@@ -83,20 +85,21 @@ Tiled_vector_matrix gen_tiled_matrix(std::size_t problem_size, std::size_t n_til
     (void) problem_size;
 #else
     std::size_t tile_size = problem_size / n_tiles;
-    // TTG tasks generate the tiles in parallel on the PaRSEC workers (first touch).
+    // TTG tasks generate the tiles in parallel on the PaRSEC workers of the owning rank (first touch).
     auto generate = [&tiled_matrix, tile_size, n_tiles](const ttg::MultiIndex<2> &key, std::tuple<> &out)
     {
         (void) out;
         tiled_matrix[key[0] * n_tiles + key[1]] = gen_tile(key[0], key[1], tile_size, n_tiles);
     };
     auto op_generate = ttg::make_tt<ttg::MultiIndex<2>>(generate, ttg::edges(), ttg::edges(), "Generate tile");
+    op_generate->set_keymap([](const ttg::MultiIndex<2> &key) { return tile_owner(key[0]); });
     const bool connected = ttg::make_graph_executable(op_generate.get());
     assert(connected);
     (void) connected;
     ttg::execute();
-    if (ttg::default_execution_context().rank() == 0)
+    for (std::size_t i = 0; i < n_tiles; i++)
     {
-        for (std::size_t i = 0; i < n_tiles; i++)
+        if (tile_owner(i) == ttg::default_execution_context().rank())
         {
             for (std::size_t j = 0; j <= i; j++)
             {
