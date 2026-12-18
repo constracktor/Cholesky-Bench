@@ -64,9 +64,12 @@ if(BUILD_CORE)
     endif()
   endif()
 
-  # Discover StarPU via pkg-config
+  # Discover StarPU and StarPU-MPI via pkg-config; starpu_mpi.h needs the MPI
+  # headers
   find_package(PkgConfig REQUIRED)
-  pkg_check_modules(STARPU REQUIRED IMPORTED_TARGET starpu-1.4)
+  pkg_check_modules(STARPU REQUIRED IMPORTED_TARGET starpumpi-1.4)
+  find_package(MPI REQUIRED COMPONENTS C)
+  target_link_libraries(PkgConfig::STARPU INTERFACE MPI::MPI_C)
 
   add_subdirectory(core)
 

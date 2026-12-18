@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <map>
+#include <starpu_mpi.h>
 
 #ifndef DISABLE_COMPUTATION
 #include <random>
@@ -115,6 +116,18 @@ Tiled_vector_matrix gen_tiled_matrix(std::size_t problem_size, std::size_t n_til
     {
         for (std::size_t j = 0; j <= i; j++)
         {
+            // Each rank generates only its own tiles
+            if (placement::owner_rank(i) != starpu_mpi_world_rank())
+            {
+#ifdef ENABLE_VALIDATION
+                // rank 0 collects the whole factor for the residual check
+                if (starpu_mpi_world_rank() == 0)
+                {
+                    tiled_matrix[i * n_tiles + j].resize(tile_size * tile_size);
+                }
+#endif
+                continue;
+            }
             args.push_back({ &tiled_matrix, i, j, tile_size, n_tiles });
             starpu_task *task = starpu_task_create();
             task->cl = &cl;
@@ -164,11 +177,22 @@ void probe_node(void *)
     std::free(page);
 }
 
-const Domain &domain_of_tile(std::size_t row) { return domains[row % domains.size()]; }  // domains is never empty
+int n_ranks = 1;
+
+// Index of a tile row among the rows of its owner rank
+std::size_t local_row(std::size_t row) { return row / static_cast<std::size_t>(n_ranks); }
+
+const Domain &domain_of_tile(std::size_t row)
+{
+    return domains[local_row(row) % domains.size()];  // domains is never empty
+}
 }  // namespace
+
+int owner_rank(std::size_t row) { return static_cast<int>(row % static_cast<std::size_t>(n_ranks)); }
 
 void init()
 {
+    n_ranks = starpu_mpi_world_size();
     const int n = std::max(static_cast<int>(starpu_cpu_worker_get_count()), 1);
     node_of_worker.assign(starpu_worker_get_count(), 0);
     starpu_execute_on_each_worker(probe_node, nullptr, STARPU_CPU);
@@ -198,7 +222,7 @@ void init()
 int owner_worker(std::size_t row, std::size_t col)
 {
     const Domain &d = domain_of_tile(row);
-    return d.workers[(col + row / domains.size()) % d.workers.size()];
+    return d.workers[(col + local_row(row) / domains.size()) % d.workers.size()];
 }
 
 void set_placement(bool owner_placed) { owner_placed_tasks = owner_placed; }

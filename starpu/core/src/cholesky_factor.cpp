@@ -9,6 +9,7 @@
 #include "adapter_cblas_fp64.hpp"
 #include "tile_generation.hpp"
 #include <cmath>
+#include <starpu_mpi.h>
 #include <stdexcept>
 
 namespace cpu
@@ -104,6 +105,20 @@ Codelets &codelets()
     return cls;
 }
 
+// Submit a task through StarPU-MPI. It runs on the rank owning the tile it writes (the RW handle), restricted there
+// to the NUMA domain owning tile row `row`; the other ranks only send or receive the tiles it needs.
+template <typename... Args>
+void insert_task(starpu_codelet *cl, std::size_t row, Args... args)
+{
+    starpu_task *task = starpu_mpi_task_build(MPI_COMM_WORLD, cl, args..., 0);
+    if (task != nullptr)
+    {
+        placement::place_task(task, row);
+        STARPU_CHECK_RETURN_VALUE(starpu_task_submit(task), "starpu_task_submit");
+    }
+    starpu_mpi_task_post_build(MPI_COMM_WORLD, cl, args..., 0);
+}
+
 std::size_t isqrt_exact(std::size_t n)
 {
     const std::size_t r = static_cast<std::size_t>(std::sqrt(static_cast<double>(n)) + 0.5);
@@ -115,7 +130,7 @@ std::size_t isqrt_exact(std::size_t n)
 }
 }  // namespace
 
-void register_tiles(Tiled_vector_matrix &tiles, Tile_handles &handles)
+void register_tiles(Tiled_vector_matrix &tiles, Tile_handles &handles, std::size_t tile_size)
 {
     const std::size_t n_tiles = isqrt_exact(tiles.size());
     handles.assign(n_tiles * n_tiles, nullptr);
@@ -125,19 +140,24 @@ void register_tiles(Tiled_vector_matrix &tiles, Tile_handles &handles)
         {
             const std::size_t idx = i * n_tiles + j;
 #ifndef DISABLE_COMPUTATION
-            const uint32_t N = static_cast<uint32_t>(isqrt_exact(tiles[idx].size()));
+            // Tiles not held by this rank get no home memory; StarPU allocates a buffer when one is received
+            const bool held = !tiles[idx].empty();
+            const uint32_t N = static_cast<uint32_t>(tile_size);
             starpu_matrix_data_register(
                 &handles[idx],
-                STARPU_MAIN_RAM,
-                reinterpret_cast<uintptr_t>(tiles[idx].data()),
+                held ? STARPU_MAIN_RAM : -1,
+                held ? reinterpret_cast<uintptr_t>(tiles[idx].data()) : 0,
                 N,
                 N,
                 N,
                 sizeof(double));
 #else
             // tiles are empty in no-op builds; keep only the dependency structure
+            (void) tile_size;
             starpu_void_data_register(&handles[idx]);
 #endif
+            // The tile index is the communication tag
+            starpu_mpi_data_register(handles[idx], static_cast<starpu_mpi_tag_t>(idx), placement::owner_rank(i));
         }
     }
 }
@@ -148,43 +168,30 @@ void submit_right_looking_cholesky(Tile_handles &handles, std::size_t n_tiles)
     for (std::size_t k = 0; k < n_tiles; k++)
     {
         // POTRF: Compute Cholesky factor L
-        starpu_task *potrf_task = starpu_task_create();
-        potrf_task->cl = &cl.potrf;
-        placement::place_task(potrf_task, k);
-        potrf_task->handles[0] = handles[k * n_tiles + k];
-        STARPU_CHECK_RETURN_VALUE(starpu_task_submit(potrf_task), "starpu_task_submit");
+        insert_task(&cl.potrf, k, STARPU_RW, handles[k * n_tiles + k]);
 
         for (std::size_t m = k + 1; m < n_tiles; m++)
         {
             // TRSM: Solve X * L^T = A
-            starpu_task *trsm_task = starpu_task_create();
-            trsm_task->cl = &cl.trsm;
-            placement::place_task(trsm_task, m);
-            trsm_task->handles[0] = handles[k * n_tiles + k];
-            trsm_task->handles[1] = handles[m * n_tiles + k];
-            STARPU_CHECK_RETURN_VALUE(starpu_task_submit(trsm_task), "starpu_task_submit");
+            insert_task(&cl.trsm, m, STARPU_R, handles[k * n_tiles + k], STARPU_RW, handles[m * n_tiles + k]);
         }
 
         for (std::size_t m = k + 1; m < n_tiles; m++)
         {
             // SYRK: A = A - B * B^T
-            starpu_task *syrk_task = starpu_task_create();
-            syrk_task->cl = &cl.syrk;
-            placement::place_task(syrk_task, m);
-            syrk_task->handles[0] = handles[m * n_tiles + k];
-            syrk_task->handles[1] = handles[m * n_tiles + m];
-            STARPU_CHECK_RETURN_VALUE(starpu_task_submit(syrk_task), "starpu_task_submit");
+            insert_task(&cl.syrk, m, STARPU_R, handles[m * n_tiles + k], STARPU_RW, handles[m * n_tiles + m]);
 
             for (std::size_t n = k + 1; n < m; n++)
             {
                 // GEMM: C = C - A * B^T
-                starpu_task *gemm_task = starpu_task_create();
-                gemm_task->cl = &cl.gemm;
-                placement::place_task(gemm_task, m);
-                gemm_task->handles[0] = handles[m * n_tiles + k];
-                gemm_task->handles[1] = handles[n * n_tiles + k];
-                gemm_task->handles[2] = handles[m * n_tiles + n];
-                STARPU_CHECK_RETURN_VALUE(starpu_task_submit(gemm_task), "starpu_task_submit");
+                insert_task(&cl.gemm,
+                            m,
+                            STARPU_R,
+                            handles[m * n_tiles + k],
+                            STARPU_R,
+                            handles[n * n_tiles + k],
+                            STARPU_RW,
+                            handles[m * n_tiles + n]);
             }
         }
     }
@@ -196,48 +203,35 @@ void submit_right_looking_cholesky_sync(Tile_handles &handles, std::size_t n_til
     for (std::size_t k = 0; k < n_tiles; k++)
     {
         // POTRF: Compute Cholesky factor L
-        starpu_task *potrf_task = starpu_task_create();
-        potrf_task->cl = &cl.potrf;
-        placement::place_task(potrf_task, k);
-        potrf_task->handles[0] = handles[k * n_tiles + k];
-        STARPU_CHECK_RETURN_VALUE(starpu_task_submit(potrf_task), "starpu_task_submit");
-        starpu_task_wait_for_all();
+        insert_task(&cl.potrf, k, STARPU_RW, handles[k * n_tiles + k]);
+        starpu_mpi_wait_for_all(MPI_COMM_WORLD);
 
         for (std::size_t m = k + 1; m < n_tiles; m++)
         {
             // TRSM: Solve X * L^T = A
-            starpu_task *trsm_task = starpu_task_create();
-            trsm_task->cl = &cl.trsm;
-            placement::place_task(trsm_task, m);
-            trsm_task->handles[0] = handles[k * n_tiles + k];
-            trsm_task->handles[1] = handles[m * n_tiles + k];
-            STARPU_CHECK_RETURN_VALUE(starpu_task_submit(trsm_task), "starpu_task_submit");
+            insert_task(&cl.trsm, m, STARPU_R, handles[k * n_tiles + k], STARPU_RW, handles[m * n_tiles + k]);
         }
-        starpu_task_wait_for_all();
+        starpu_mpi_wait_for_all(MPI_COMM_WORLD);
 
         for (std::size_t m = k + 1; m < n_tiles; m++)
         {
             // SYRK: A = A - B * B^T
-            starpu_task *syrk_task = starpu_task_create();
-            syrk_task->cl = &cl.syrk;
-            placement::place_task(syrk_task, m);
-            syrk_task->handles[0] = handles[m * n_tiles + k];
-            syrk_task->handles[1] = handles[m * n_tiles + m];
-            STARPU_CHECK_RETURN_VALUE(starpu_task_submit(syrk_task), "starpu_task_submit");
+            insert_task(&cl.syrk, m, STARPU_R, handles[m * n_tiles + k], STARPU_RW, handles[m * n_tiles + m]);
 
             for (std::size_t n = k + 1; n < m; n++)
             {
                 // GEMM: C = C - A * B^T
-                starpu_task *gemm_task = starpu_task_create();
-                gemm_task->cl = &cl.gemm;
-                placement::place_task(gemm_task, m);
-                gemm_task->handles[0] = handles[m * n_tiles + k];
-                gemm_task->handles[1] = handles[n * n_tiles + k];
-                gemm_task->handles[2] = handles[m * n_tiles + n];
-                STARPU_CHECK_RETURN_VALUE(starpu_task_submit(gemm_task), "starpu_task_submit");
+                insert_task(&cl.gemm,
+                            m,
+                            STARPU_R,
+                            handles[m * n_tiles + k],
+                            STARPU_R,
+                            handles[n * n_tiles + k],
+                            STARPU_RW,
+                            handles[m * n_tiles + n]);
             }
         }
-        starpu_task_wait_for_all();
+        starpu_mpi_wait_for_all(MPI_COMM_WORLD);
     }
 }
 

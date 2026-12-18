@@ -18,6 +18,7 @@
 #include <iostream>
 #include <map>
 #include <starpu.h>
+#include <starpu_mpi.h>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -142,14 +143,20 @@ int main(int argc, char *argv[])
     {
         conf.ncpus = static_cast<int>(nthreads);
     }
-    STARPU_CHECK_RETURN_VALUE(starpu_init(&conf), "starpu_init");
+    // StarPU-MPI initializes MPI as well; tiles are distributed over the ranks (see placement)
+    STARPU_CHECK_RETURN_VALUE(starpu_mpi_init_conf(&argc, &argv, 1, MPI_COMM_WORLD, &conf), "starpu_mpi_init_conf");
+    const int rank = starpu_mpi_world_rank();
     placement::init();
     placement::set_placement(OWNER_PLACED);
 
     // STARPU_NCPU in the environment overrides --threads, so always report the actual worker count.
     const std::size_t reported_threads = static_cast<std::size_t>(starpu_cpu_worker_get_count());
-    std::cout << "[starpu] scheduler=" << starpu_sched_get_sched_policy()->policy_name
-              << " workers=" << reported_threads << " placement=" << PLACEMENT << std::endl;
+    if (rank == 0)
+    {
+        std::cout << "[starpu] scheduler=" << starpu_sched_get_sched_policy()->policy_name
+                  << " workers=" << reported_threads << " ranks=" << starpu_mpi_world_size()
+                  << " placement=" << PLACEMENT << std::endl;
+    }
 
     // nothing to run if no size in the range is divisible by a tile count in the range
     bool any_combination = false;
@@ -163,10 +170,11 @@ int main(int argc, char *argv[])
     if (!any_combination)
     {
         std::cerr << "No problem size in the range is divisible by a tile count in the range" << std::endl;
+        starpu_mpi_shutdown();
         return 1;
     }
 
-    // print and write results
+    // print and write results (rank 0 only)
     bool HEADER_FLAG = true;
     std::string runtime_file_path = "runtimes_starpu_cholesky_";
     if (START_TILES != STOP_TILES)
@@ -182,7 +190,11 @@ int main(int argc, char *argv[])
         runtime_file_path += std::string("noplace_");
     }
     runtime_file_path += std::to_string(LOOP) + std::string(".txt");
-    std::ofstream runtime_file(runtime_file_path, std::ios_base::app);
+    std::ofstream runtime_file;
+    if (rank == 0)
+    {
+        runtime_file.open(runtime_file_path, std::ios_base::app);
+    }
 
     for (std::size_t n_tiles = START_TILES; n_tiles <= STOP_TILES; n_tiles = n_tiles * STEP_TILES)
     {
@@ -220,31 +232,41 @@ int main(int argc, char *argv[])
                 // StarPU sequential task flow (asynchronous)
                 {
                     auto tiled_matrix = gen_tiled_matrix(size, n_tiles, OWNER_PLACED);
-                    auto cholesky_cpu = cpu::cholesky_stf(tiled_matrix);
+                    auto cholesky_cpu = cpu::cholesky_stf(tiled_matrix, size / n_tiles);
 
                     header += ";stf";
                     values += ";" + std::to_string(cholesky_cpu);
 
 #ifdef ENABLE_VALIDATION
-                    double residual = cpu::cholesky_residual(size, n_tiles, tiled_matrix);
-                    report_residual("stf", residual);
+                    if (rank == 0)
+                    {
+                        double residual = cpu::cholesky_residual(size, n_tiles, tiled_matrix);
+                        report_residual("stf", residual);
+                    }
 #endif
                 }
                 ///////////////////////////////////////////////////////////////////////////
                 // StarPU sequential task flow with a barrier after each phase
                 {
                     auto tiled_matrix = gen_tiled_matrix(size, n_tiles, OWNER_PLACED);
-                    auto cholesky_cpu = cpu::cholesky_stf(tiled_matrix, true);
+                    auto cholesky_cpu = cpu::cholesky_stf(tiled_matrix, size / n_tiles, true);
 
                     header += ";stf_sync";
                     values += ";" + std::to_string(cholesky_cpu);
 
 #ifdef ENABLE_VALIDATION
-                    double residual = cpu::cholesky_residual(size, n_tiles, tiled_matrix);
-                    report_residual("stf_sync", residual);
+                    if (rank == 0)
+                    {
+                        double residual = cpu::cholesky_residual(size, n_tiles, tiled_matrix);
+                        report_residual("stf_sync", residual);
+                    }
 #endif
                 }
                 ///////////////////////////////////////////////////////////////////////////
+                if (rank != 0)
+                {
+                    continue;
+                }
                 // print/write header only once
                 if (HEADER_FLAG)
                 {
@@ -261,6 +283,6 @@ int main(int argc, char *argv[])
 
     runtime_file.close();
 
-    starpu_shutdown();
+    starpu_mpi_shutdown();
     return 0;
 }

@@ -50,7 +50,8 @@ if command -v spack &>/dev/null; then
     module load gcc/16.2.0
     export CC=gcc
     export CXX=g++
-    spack load --first starpu@1.4.12 ~mpi ~examples ~fortran ~openmp %gcc@16.2.0
+    spack load --first starpu@1.4.12 +mpi ~examples ~fortran ~openmp %gcc@16.2.0
+    spack load --first openmpi@5.0.10 %gcc@16.2.0
     spack load --first openblas@0.3.34 threads=none %gcc@16.2.0
 
   else
@@ -77,7 +78,7 @@ cmake -DCMAKE_BUILD_TYPE=Release \
 make -j
 cd ..
 
-# Example
+# Example (one rank; for several ranks prefix with mpirun -n <ranks>)
 # STARPU_SCHED=lws ./build/cholesky_starpu \
 # --threads 128 \
 # --loop 1 \

@@ -13,7 +13,8 @@ Common dependencies are listed in the [top-level README](../README.md#dependenci
 
 | Dependency | |
 |---|---|
-| StarPU 1.4.12 (CPU only, no MPI) | ✓ |
+| StarPU 1.4.12 (CPU only, with StarPU-MPI) | ✓ |
+| MPI (Open MPI 5.0.10) | ✓ |
 
 ## Build
 
@@ -32,7 +33,18 @@ STARPU_SCHED=lws ./build/cholesky_starpu \
   --tiles_start 64 --tiles_stop 64
 ```
 
-The thread count is set with `--threads`.
+The thread count (per rank) is set with `--threads`.
+
+Distributed over several processes (StarPU-MPI; one rank per node or per NUMA domain, each bound to its own cores):
+
+```bash
+STARPU_SCHED=lws mpirun -n 2 --bind-to socket ./build/cholesky_starpu \
+  --loop 1 --size_start 4096 --size_stop 4096 --tiles_start 16 --tiles_stop 16
+# inside a SLURM allocation, if Open MPI was built with SLURM/PMIx support:
+# srun -n 2 --cpu-bind=sockets ./build/cholesky_starpu ...
+```
+
+Only rank 0 prints and writes the result file; the `threads` column reports the workers of rank 0.
 
 | Argument | Default | Description |
 |----------|---------|-------------|
@@ -49,4 +61,6 @@ sbatch run.sh none     # no placement only
 
 ## Placement
 
-With `owner` (the default), tile rows are distributed cyclically over the NUMA domains of the CPU workers (columns over the workers of a domain), each tile is generated (first touch) by a StarPU task on its owner worker, and every task is restricted to the workers of the domain owning the tile it writes. With `none`, the scheduler chooses the worker that generates each tile and tasks are unrestricted.
+Tile rows are distributed cyclically over the MPI ranks (tile row `i` on rank `i % ranks`). Each rank generates only its own tiles, every task runs on the rank owning the tile it writes and StarPU-MPI transfers the tiles it reads.
+
+Within a rank, with `owner` (the default), the tile rows of the rank are distributed cyclically over the NUMA domains of the CPU workers (columns over the workers of a domain), each tile is generated (first touch) by a StarPU task on its owner worker, and every task is restricted to the workers of the domain owning the tile it writes. With `none`, the scheduler chooses the worker that generates each tile and tasks are unrestricted.
