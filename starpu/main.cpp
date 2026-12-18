@@ -246,7 +246,8 @@ int main(int argc, char *argv[])
 #endif
                 }
                 ///////////////////////////////////////////////////////////////////////////
-                // StarPU sequential task flow with a barrier after each phase
+                // StarPU sequential task flow with a barrier after each phase (single rank only)
+                if (starpu_mpi_world_size() == 1)
                 {
                     auto tiled_matrix = gen_tiled_matrix(size, n_tiles, OWNER_PLACED);
                     auto cholesky_cpu = cpu::cholesky_stf(tiled_matrix, size / n_tiles, true);

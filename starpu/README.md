@@ -44,7 +44,7 @@ STARPU_SCHED=lws mpirun -n 2 --bind-to socket ./build/cholesky_starpu \
 # srun -n 2 --cpu-bind=sockets ./build/cholesky_starpu ...
 ```
 
-Only rank 0 prints and writes the result file; the `threads` column reports the workers of rank 0.
+Only rank 0 prints and writes the result file; the `threads` column reports the workers of rank 0. With more than one rank only `stf` runs; `stf_sync` is single-rank.
 
 | Argument | Default | Description |
 |----------|---------|-------------|
