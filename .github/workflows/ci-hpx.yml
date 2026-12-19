@@ -96,7 +96,7 @@ jobs:
         working-directory: hpx
         run: |
           set -o pipefail
-          eval $(spack load --sh hpx@2.0.0 cxxstd=20 malloc=jemalloc networking=tcp ^boost@1.90.0 ^hwloc@2.13.0 openblas@0.3.34 threads=none)
+          eval $(spack load --sh hpx@2.0.0 cxxstd=20 malloc=jemalloc networking=tcp ^boost@1.90.0 ^hwloc@2.13.0 openblas@git.e4a2fad16213d5b69f0aa36e9b9bf220edc7f17f=develop threads=none)
           timeout 300 hpxrun.py -l 2 -t 1 ./build/cholesky_hpx -- \
             --size_start 64 --size_stop 64 --tiles_start 2 --tiles_stop 4 --loop 1 \
             2>stderr.txt | tee stdout.txt
