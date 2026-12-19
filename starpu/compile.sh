@@ -46,7 +46,7 @@ if command -v spack &>/dev/null; then
   # Get current hostname
   HOSTNAME=$(hostname -s)
 
-  if [[ "$HOSTNAME" == "nasrin0" || "$HOSTNAME" == "nasrin1" ]]; then
+  if [[ "$HOSTNAME" == "nasrin0" || "$HOSTNAME" == "nasrin1" || "$HOSTNAME" == buran* ]]; then
     module load gcc/16.2.0
     export CC=gcc
     export CXX=g++

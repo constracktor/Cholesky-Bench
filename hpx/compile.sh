@@ -46,7 +46,7 @@ if command -v spack &>/dev/null; then
   # Get current hostname
   HOSTNAME=$(hostname -s)
 
-  if [[ "$HOSTNAME" == "nasrin0" || "$HOSTNAME" == "nasrin1" ]]; then
+  if [[ "$HOSTNAME" == "nasrin0" || "$HOSTNAME" == "nasrin1" || "$HOSTNAME" == buran* ]]; then
     module load gcc/16.2.0
     spack load hpx@2.0.0 networking=tcp %gcc@16.2.0 ^boost@1.90.0 ^hwloc@2.13.0
     spack load openblas@0.3.34 threads=none %gcc@16.2.0
